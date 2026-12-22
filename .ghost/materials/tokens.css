@@ -30,6 +30,15 @@
   --line-voice: #E8F2B8;        /* 声の針。src/ui/wave.ts と同じ値 */
   --separator: rgba(255, 255, 255, 0.14);
 
+  /* ── 文字の絵文字の粘土の色（絵文字のアプリと同じ値） ── */
+  --clay-yellow: #EBC24C;
+  --clay-sky: #77A9BE;
+  --clay-heart: #E57466;
+  --clay-cheek: #EB9C93;
+  --clay-ink: #2A3445;
+  --clay-outline: #FFFFFF;
+  --font-rounded: ui-rounded, "Hiragino Maru Gothic ProN", system-ui, -apple-system, sans-serif;
+
   /* ── スイッチ ─────────────────────────── */
   --switch-off: #39464C;
   --switch-on: #7F9A3A;
@@ -73,6 +82,7 @@
   --icon: 22px;
   --icon-stroke: 1.75;
   --icon-welcome: 112px;
+  --made: 96px;                 /* 確認に出す絵文字と写真 */
   --focus-width: 2px;
   --hairline: 0.5px;
   --content-max: 40rem;

@@ -1,9 +1,13 @@
 // 舞台（pattern.stage）。画面を押して話す。1本の線、右に字幕、左にいま見ているアプリ。
-// 送る・投稿する・足す・返事する・見せるは、必ずボタンを押して決める。声の「はい」では実行しない（flow.act）。
+// 送る・投稿する・足すなどは、読み上げて確かめてから、ボタンか声の「はい」で決める（オーナーの決定、2026-12-23）。
+// 消す・外す・リレーを変える・AIに見せるは、ボタンだけ（flow.act）。
 
+import { Acts, type Plan } from '../lib/acts'
 import { Agent, type Ask, type Result } from '../lib/agent'
 import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, transcribe, type Access } from '../lib/ai'
 import { button, h, replaceChildren } from '../lib/dom'
+import { painter, put } from '../lib/picture'
+import { ask as askRelays } from '../lib/reach'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
 import { keys, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
@@ -21,6 +25,10 @@ const SAY = {
   noMic: 'マイクを使えません。文字で話しかけられます。',
   locked: '鍵を開けませんでした。もう一度お試しください。',
   press: '画面のボタンで決めてください。',
+  yesNo: '「はい」か「やめて」で答えてください。',
+  face: 'Face IDを開くので、画面のボタンを押してください。',
+  choose: '写真を選んでください。',
+  badPhoto: '写真を読めませんでした。ほかの写真を選んでください。',
   empty: 'うまく答えられませんでした。もう一度お試しください。',
   stopped: 'やめました。',
 }
@@ -30,8 +38,22 @@ const ERROR: Record<string, string> = {
   network: 'AIにつながりませんでした。もう一度お試しください。',
   other: 'AIがうまく答えられませんでした。もう一度お試しください。',
 }
-const YES = /^(はい|うん|ええ|送って|お願い(します)?|それで(いい|お願い)?|OK|オッケー|いいよ|大丈夫|投稿して|追加して|見せて|見せる)[。！!]*$/i
-const NO = /^(いいえ|やめて|やめる|やめ|キャンセル|だめ|いらない)[。！!]*$/
+/** 声の「はい」：はっきりしたものだけ。句読点と空白を除いて、全体が一致したとき */
+const YES = /^(はい)?(はい|お願い(し(ます|たいです))?|それでお願い(します)?|ok|オーケー|オッケー|(送って|投稿して|返信して|追加して|入れて|作って|変えて|付けて|返事して|招いて|参加して)(ください)?)$/i
+/** どちらにも取れることば。進めずに、もう一度たずねる */
+const VAGUE = /^(うん|ええ|そう(です|だね|ですね)?|いいよ|いいです(よ)?|大丈夫(です)?|結構です|うーん|えっと)$/
+const NO = /^(いいえ|いや|やめて(ください)?|やめる|やめます|やめ|キャンセル(して)?|だめ|いらない|送らないで|中止)$/
+const bare = (s: string) => s.normalize('NFKC').replace(/[\s、。,.!?！？・]/g, '')
+export const answerOf = (said: string): 'yes' | 'no' | 'vague' | null => {
+  const s = bare(said)
+  return YES.test(s) ? 'yes' : NO.test(s) ? 'no' : VAGUE.test(s) ? 'vague' : null
+}
+
+/** 確認を読み上げる文。画面に出したものと同じ中身で、短いIDだけは読まない。 */
+export function readout(plan: Plan): string {
+  const t = `${plan.head}\n${plan.body}`.replace(/（npub1[^）]*）/g, '').replace(/\s*\n\s*/g, '。').replace(/。+/g, '。')
+  return `${t}${/[。？！]$/.test(t) ? '' : '。'}${plan.choose ? SAY.choose : plan.danger ? SAY.press : plan.ask}`
+}
 
 /** AIの失敗を、画面の1文にする。 */
 export function errorText(kind: string, detail = ''): string {
@@ -49,12 +71,17 @@ export function stage(me: string, onSignedOut: () => void) {
   let agent: Agent | null = null
   let ear: Listening | null = null
   let asks: Ask[] = []
+  /** 最後まで読み上げた確認。これだけが、声の「はい」で進む */
+  let readId: string | null = null
+  /** いまの頼みが声で来たか。文字のときは読み上げず、勝手に聞き始めない */
+  let byVoice = false
   let mood: Mood = 'idle'
   /** 進むと、前の返事や読み上げは捨てる */
   let turn = 0
 
   const twig = new Twig(me, {
     query,
+    ask: askRelays,
     publish,
     reachable: async (relay) => {
       try {
@@ -68,6 +95,8 @@ export function stage(me: string, onSignedOut: () => void) {
     signer: keys as never,
     now: () => Math.floor(Date.now() / 1000),
   })
+
+  const acts = new Acts(twig, painter, put)
 
   const canvas = h('canvas', { class: 'wave', 'aria-hidden': 'true' })
   const press = button({ class: 'press', 'aria-label': '話す' })
@@ -113,33 +142,69 @@ export function stage(me: string, onSignedOut: () => void) {
     apps.append(h('span', { 'data-app': id }, APPS[id].name, h('img', { src: `/apps/${APPS[id].icon}.webp`, alt: '', width: 44, height: 44 })))
   }
 
-  /** 確認。1つずつ出す。 */
-  function showAsk() {
+  const appOf = (ask: Ask) => (ask.name === 'look' ? (ask.args.app as AppId) : null)
+
+  /** 確認。1つずつ出す。note は、ボタンの上に足す1文。 */
+  function showAsk(note?: string) {
     const ask = asks[0]
     if (!ask || !agent) return replaceChildren(pick)
-    let head: string, body: string | null, yes: string
-    if (ask.name === 'look') {
-      const app = ask.args.app as AppId
-      const closed = !see.can(app)
-      head = closed ? `${APPS[app].name}を${COMPANIES[access!.company].name}に見せますか？` : `${APPS[app].name}を開きますか？`
-      body = null
-      yes = closed ? '見せる' : '開く'
-    } else {
-      const plan = agent.planOf(ask)
-      if (!plan) return void decide(false)
-      ;({ head, body, yes } = plan)
+    const small = note ? h('p', { class: 'small', role: 'status' }, note) : null
+    const no = button({ onclick: () => void decide(false) }, 'やめる')
+    const app = appOf(ask)
+    if (app) {
+      return replaceChildren(
+        pick,
+        h('p', {}, seeText(app)),
+        small,
+        h('div', { class: 'choices' }, button({ class: 'main', onclick: () => void decide(true) }, see.can(app) ? '開く' : '見せる'), no),
+      )
     }
+    const plan = agent.planOf(ask)
+    if (!plan) return void decide(false)
+    const yes = button({ class: plan.danger ? 'main danger' : 'main', onclick: () => void decide(true) }, plan.yes)
+    const image = h('img', { class: 'made', alt: '', hidden: !plan.image, src: plan.image ?? null })
     replaceChildren(
       pick,
-      h('p', { class: body ? 'small' : null }, head),
-      body ? h('p', { class: 'body' }, body) : null,
-      h('div', { class: 'choices' }, button({ class: 'main', onclick: () => void decide(true) }, yes), button({ onclick: () => void decide(false) }, 'やめる')),
+      h('p', { class: 'small' }, plan.head),
+      image,
+      h('p', { class: 'body' }, plan.body),
+      plan.choose ? photoPicker(plan, image, yes) : null,
+      small,
+      h('div', { class: 'choices' }, yes, no),
     )
+  }
+  const seeText = (app: AppId) =>
+    see.can(app) ? `${APPS[app].name}を開きますか？` : `${APPS[app].name}を${COMPANIES[access!.company].name}に見せますか？`
+
+  /** 写真を1枚選ぶ。選ぶまで、進むボタンは押せない。 */
+  function photoPicker(plan: Plan, image: HTMLImageElement, yes: HTMLButtonElement) {
+    yes.disabled = !plan.image
+    const error = h('p', { class: 'small', role: 'alert' })
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true })
+    const open = button({ onclick: () => file.click() }, plan.image ? '写真を選び直す' : '写真を選ぶ')
+    file.addEventListener('change', async () => {
+      const f = file.files?.[0]
+      file.value = ''
+      if (!f) return
+      error.textContent = ''
+      yes.disabled = true
+      try {
+        plan.image = await plan.choose!(f)
+        image.src = plan.image
+        image.hidden = false
+        yes.disabled = false
+        open.textContent = '写真を選び直す'
+      } catch {
+        error.textContent = SAY.badPhoto
+      }
+    })
+    return h('div', {}, open, file, error)
   }
 
   // ── 話す ─────────────────────────────
 
-  async function say(text: string) {
+  /** 字幕を出しながら話す。最後まで読めて、途中で止められなければ true。 */
+  async function say(text: string): Promise<boolean> {
     const my = ++turn
     setMood('speaking')
     textAi.textContent = ''
@@ -156,16 +221,35 @@ export function stage(me: string, onSignedOut: () => void) {
       }, ms)
     }
     const spoken = await speak(text, () => my === turn && reveal(120))
-    if (my !== turn) return clearInterval(timer)
-    if (!spoken) {
+    if (my !== turn) return clearInterval(timer), false
+    if (spoken === 'none') {
       reveal(46)
       await new Promise((r) => setTimeout(r, (chars.length - shown) * 46 + 200))
-      if (my !== turn) return clearInterval(timer)
+      if (my !== turn) return clearInterval(timer), false
     }
     clearInterval(timer)
     textAi.textContent = text
     rest()
     ai.classList.remove('dim')
+    return spoken === 'end'
+  }
+
+  /** 確認を読み上げ、終わってから聞く。読み上げの途中で押されたら、声の「はい」は受け付けない。 */
+  async function readAsk(lead = '') {
+    const ask = asks[0]
+    if (!ask || !agent) return
+    readId = null
+    const app = appOf(ask)
+    const plan = app ? null : agent.planOf(ask)
+    if (!app && !plan) return
+    const whole = await say(lead || (app ? seeText(app) : readout(plan!)))
+    if (!plan || plan.danger || plan.choose || !whole || asks[0] !== ask) return
+    readId = ask.id
+    const my = turn
+    // 自分の声が残って入らないように、少しおく
+    hush()
+    await new Promise((r) => setTimeout(r, 250))
+    if (my === turn && document.visibilityState === 'visible') await hear(true)
   }
 
   // ── 考える ─────────────────────────────
@@ -173,6 +257,7 @@ export function stage(me: string, onSignedOut: () => void) {
   async function work(job: () => Promise<Result>) {
     const my = ++turn
     asks = []
+    readId = null
     replaceChildren(pick)
     setMood('thinking')
     let r: Result
@@ -184,30 +269,41 @@ export function stage(me: string, onSignedOut: () => void) {
     if (my !== turn) return
     if (r.state === 'confirm') {
       asks = r.asks
-      return rest()
+      readId = null
+      rest()
+      return byVoice ? readAsk() : undefined
     }
     if (r.state === 'error') return rest(r.kind === 'cancel' ? SAY.locked : errorText(r.kind, r.detail))
     await say(plain(r.text) || SAY.empty)
   }
 
-  function submit(text: string) {
+  /** 言われたこと。確認が出ているあいだの、はっきりした「はい」「やめて」だけは、AIに渡さずここで決める。 */
+  function submit(text: string, voice: boolean) {
     text = text.trim().slice(0, 1000)
     if (!text) return rest(SAY.noVoice)
     you.textContent = text
-    if (asks.length && NO.test(text)) return void decide(false)
-    if (asks.length && YES.test(text)) return void say(SAY.press)
+    byVoice = voice
+    const ask = asks[0]
+    const said = ask ? answerOf(text) : null
+    if (said === 'no') return void decide(false)
+    if (said === 'yes' && voice && readId === ask!.id) return void decide(true, true)
+    if (said === 'yes') return voice ? void say(SAY.press) : (rest(), showAsk(SAY.press))
+    if (said === 'vague') return voice ? void readAsk(readId === ask!.id ? SAY.yesNo : '') : (rest(), showAsk(SAY.press))
+    // ほかのことば（直し、別の頼み）は、いまの確認をやめて、新しい頼みとして考える
     replaceChildren(apps)
     void work(() => agent!.prompt(text))
   }
 
-  async function decide(yes: boolean) {
+  async function decide(yes: boolean, spoken = false) {
     const ask = asks.shift()
     if (!ask || !agent) return
+    readId = null
     hush()
-    wakeAudio()
+    if (!spoken) wakeAudio()
     if (!yes) return void work(() => agent!.answer(ask.id, false))
-    const app = ask.name === 'look' ? (ask.args.app as AppId) : null
-    // 署名と、鍵の要る中身は、この押した処理の中で Face ID を開く
+    const app = appOf(ask)
+    // 署名と、鍵の要る中身は、この押した処理の中で Face ID を開く。
+    // 声の「はい」のときは押した処理がないので、開けなければボタンを押してもらう
     const needsKey = (app === null || APPS[app].locked) && !isWarm()
     const opened = needsKey ? unlock() : Promise.resolve()
     const my = ++turn
@@ -218,7 +314,8 @@ export function stage(me: string, onSignedOut: () => void) {
     } catch {
       if (my !== turn) return
       asks.unshift(ask)
-      return rest()
+      rest()
+      return spoken ? showAsk(SAY.face) : undefined
     }
     if (my !== turn) return
     if (app) see.once(app)
@@ -254,13 +351,17 @@ export function stage(me: string, onSignedOut: () => void) {
     agent?.stop()
     access = a
     asks = []
-    agent = new Agent(a, twig, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: showApp })
+    agent = new Agent(a, twig, acts, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: showApp })
   }
 
   async function talk() {
     hush()
     wakeAudio()
-    if (!(await ready())) return
+    if (await ready()) await hear(false)
+  }
+
+  /** 録音して文字にする。auto は、確認を読み上げたあとに自分から聞くとき。 */
+  async function hear(auto: boolean) {
     const my = ++turn
     if (!asks.length) replaceChildren(pick)
     you.textContent = '…'
@@ -272,16 +373,16 @@ export function stage(me: string, onSignedOut: () => void) {
       ear = mine
       wav = await mine.done
     } catch {
-      if (my === turn) openText(SAY.noMic)
+      if (my === turn) auto ? rest() : openText(SAY.noMic)
       return
     }
     ear = null
     if (my !== turn) return
-    if (!wav) return rest(SAY.noVoice)
+    if (!wav) return rest(auto ? undefined : SAY.noVoice)
     setMood('thinking')
     try {
       const text = await transcribe(access!, wav)
-      if (my === turn) submit(text)
+      if (my === turn) submit(text, true)
     } catch (e) {
       if (my === turn) rest(errorText(e instanceof AiError ? `http ${e.status}` : 'network'))
     }
@@ -326,7 +427,7 @@ export function stage(me: string, onSignedOut: () => void) {
     wakeAudio()
     if (!(await ready())) return
     words.value = ''
-    submit(text)
+    submit(text, false)
   })
   settings.addEventListener('click', () => {
     stop()
@@ -390,12 +491,12 @@ export function stage(me: string, onSignedOut: () => void) {
       h(
         'div',
         { class: 'examples' },
-        ['あしたの予定は？', '招待状は届いてる？', 'みんな何してる？'].map((t) =>
+        ['あしたの予定は？', '投稿文を考えて', '絵文字をつくって'].map((t) =>
           button(
             {
               onclick: async () => {
                 wakeAudio()
-                if (await ready()) submit(t)
+                if (await ready()) submit(t, true)
               },
             },
             t,

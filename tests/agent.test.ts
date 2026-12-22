@@ -3,12 +3,13 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initSync } from '../src/engine/ghost_engine.js'
+import { Acts } from '../src/lib/acts'
 import { Agent, rules, type Result } from '../src/lib/agent'
 import type { CompanyId } from '../src/lib/ai'
 import { shortNpub } from '../src/lib/format'
 import { Twig, type AppId } from '../src/lib/twig'
 import { errorText } from '../src/ui/stage'
-import { Person, world } from './fake'
+import { paint, Person, put, world } from './fake'
 
 type Reply = { text: string } | { calls: [string, object][] } | number
 const KEY = 'sk-secret-for-test'
@@ -32,7 +33,8 @@ function body(company: CompanyId, r: Exclude<Reply, number>) {
 }
 
 function start(company: CompanyId) {
-  agent = new Agent({ company, model: 'm', key: KEY }, new Twig(me.pk, w.io), { open: (a) => seen.has(a), looking: (a) => looked.push(a) })
+  const twig = new Twig(me.pk, w.io)
+  agent = new Agent({ company, model: 'm', key: KEY }, twig, new Acts(twig, paint, put), { open: (a) => seen.has(a), looking: (a) => looked.push(a) })
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     urls.push(url)
     bodies.push(String(init.body))
@@ -119,7 +121,7 @@ describe.each<CompanyId>(['openai', 'gemini'])('%s', (company) => {
   })
 
   it('知らないアプリや足りない中身は、確認を出さずAIに理由を返す', async () => {
-    replies = [{ calls: [['look', { app: 'bank' }], ['add_event', { title: 'x', date: 'あした' }]] }, { text: 'もう一度お願いします。' }]
+    replies = [{ calls: [['look', { app: 'bank' }], ['save_event', { title: 'x', date: 'あした' }]] }, { text: 'もう一度お願いします。' }]
     expect(await agent.prompt('x')).toMatchObject({ state: 'done' })
     expect(bodies[1]).toContain('YYYY-MM-DD')
   })

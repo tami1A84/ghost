@@ -151,33 +151,36 @@ export function hush() {
   globalThis.speechSynthesis?.cancel()
 }
 
-/** 読み上げる。声が出たら true。終わりの知らせが来ない端末のために、長さから上限を置く。 */
-export function speak(text: string, onStart: () => void): Promise<boolean> {
+/** 'end' は最後まで読めた。'cap' は終わりの知らせが来なかった。'none' は声が出なかった。 */
+export type Spoken = 'end' | 'cap' | 'none'
+
+/** 読み上げる。終わりの知らせが来ない端末のために、長さから上限を置く。 */
+export function speak(text: string, onStart: () => void): Promise<Spoken> {
   return new Promise((resolve) => {
     const S = globalThis.speechSynthesis
-    if (!S || typeof SpeechSynthesisUtterance === 'undefined') return resolve(false)
+    if (!S || typeof SpeechSynthesisUtterance === 'undefined') return resolve('none')
     const u = new SpeechSynthesisUtterance(text)
     u.lang = 'ja-JP'
     const voice = S.getVoices().find((v) => /^ja/i.test(v.lang))
     if (voice) u.voice = voice
     let began = false
-    const finish = (ok: boolean) => {
+    const finish = (how: Spoken) => {
       clearTimeout(silent)
       clearTimeout(cap)
-      resolve(ok)
+      resolve(how)
     }
     const silent = setTimeout(() => {
       if (began) return
       S.cancel()
-      finish(false)
+      finish('none')
     }, 2_500)
-    const cap = setTimeout(() => finish(true), 4_000 + text.length * 400)
+    const cap = setTimeout(() => finish('cap'), 4_000 + text.length * 400)
     u.onstart = () => {
       began = true
       onStart()
     }
-    u.onend = () => finish(true)
-    u.onerror = () => finish(began)
+    u.onend = () => finish(began ? 'end' : 'none')
+    u.onerror = () => finish(began ? 'cap' : 'none')
     S.speak(u)
   })
 }

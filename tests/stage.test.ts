@@ -1,16 +1,22 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => ({
   heard: 'あしたの予定は？' as string | null, results: [] as unknown[], prompts: [] as string[], answers: [] as [string, boolean][],
   published: 0, unlocked: 0, access: true, micFails: false, spoken: [] as string[],
+  ears: 0, say: 'end' as 'end' | 'cap' | 'none', cold: false, plan: {} as object,
 }))
 vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null }))
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => (fake.published++, []) }))
-vi.mock('../src/lib/unlock', () => ({ isWarm: () => false, unlock: async () => void fake.unlocked++, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
+vi.mock('../src/lib/picture', () => ({ painter: {}, put: async () => '' }))
+vi.mock('../src/lib/unlock', () => ({ isWarm: () => false, unlock: async () => {
+  fake.unlocked++
+  if (fake.cold) throw new Error('NotAllowedError')
+}, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
 vi.mock('../src/lib/voice', () => ({
-  wakeAudio: () => {}, hush: () => {}, speak: async (t: string) => (fake.spoken.push(t), true),
+  wakeAudio: () => {}, hush: () => {}, speak: async (t: string) => (fake.spoken.push(t), fake.say),
   listen: async () => {
+    fake.ears++
     if (fake.micFails) throw new Error('no mic')
     return { done: Promise.resolve(fake.heard === null ? null : new Blob(['x'])), stop: () => {}, cancel: () => {} }
   },
@@ -23,12 +29,12 @@ vi.mock('../src/lib/agent', () => ({
   Agent: class {
     stop() {}
     clear() {}
-    planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。だれでも読めます。', body: 'やあ<b>', yes: '投稿' } : null)
+    planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。だれでも読めます。', body: 'やあ<b>', yes: '投稿', ask: '投稿しますか？', ...fake.plan } : null)
     prompt = async (t: string) => (fake.prompts.push(t), fake.results.shift())
     answer = async (id: string, yes: boolean) => (fake.answers.push([id, yes]), fake.results.shift())
   },
 }))
-import { errorText, stage } from '../src/ui/stage'
+import { answerOf, errorText, stage } from '../src/ui/stage'
 
 const ME = 'a'.repeat(64)
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!
@@ -39,7 +45,7 @@ const post = () => ({ state: 'confirm', asks: [{ id: 'p', name: 'post', args: {}
 beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div>'
   localStorage.clear()
-  Object.assign(fake, { heard: 'あしたの予定は？', results: [], prompts: [], answers: [], published: 0, unlocked: 0, access: true, micFails: false, spoken: [] })
+  Object.assign(fake, { heard: 'あしたの予定は？', results: [], prompts: [], answers: [], published: 0, unlocked: 0, access: true, micFails: false, spoken: [], ears: 0, say: 'end', cold: false, plan: {} })
   stage(ME, () => {})
 })
 
@@ -50,27 +56,91 @@ it('押して話すと、聞き取った言葉と返事が出る', async () => {
   expect($('.sub-ai').textContent).toBe('10時に歯医者です。')
   expect(fake.spoken).toEqual(['10時に歯医者です。'])
 })
-it('投稿は、声の「はい」では進まず、押したときだけ進む', async () => {
+/** 読み上げが終わって、自分から聞き始めるまで待つ */
+const later = () => new Promise((r) => setTimeout(r, 350))
+const hears = (...words: (string | null)[]) => {
+  const all = [...words]
+  Object.defineProperty(fake, 'heard', { configurable: true, enumerable: true, get: () => fake.ears ? words[Math.min(fake.ears, all.length) - 1]! : words[0]!, set: () => {} })
+}
+afterEach(() => Object.defineProperty(fake, 'heard', { configurable: true, enumerable: true, writable: true, value: '' }))
+
+it('投稿は、最後まで読み上げたあとの、声の「はい」で進む', async () => {
+  hears('やあと投稿', 'はい。')
   fake.results = [post(), { state: 'done', text: '投稿しました。' }]
   await tap($('.press'))
-  expect($('.pick').textContent).toContain('だれでも読めます。')
   expect($('.pick .body').textContent).toBe('やあ<b>')
-  fake.heard = 'はい'
+  expect(fake.spoken).toEqual(['ポストに投稿。だれでも読めます。やあ<b>。投稿しますか？'])
+  expect(fake.answers).toEqual([])
+  await later()
+  expect(fake.answers).toEqual([['p', true]])
+})
+it('最後まで読めていないとき、消すとき、写真が要るときは、声の「はい」で進まない', async () => {
+  for (const [say, plan] of [['cap', {}], ['none', {}], ['end', { danger: true }], ['end', { choose: async () => '' }]] as const) {
+    Object.assign(fake, { say, plan, ears: 0, answers: [], results: [post()] })
+    document.body.innerHTML = '<div id="app"></div>'
+    stage(ME, () => {})
+    hears('やあと投稿', 'はい')
+    await tap($('.press'))
+    await later()
+    expect(fake.ears).toBe(1)
+    await tap($('.press'))
+    expect(fake.answers).toEqual([])
+    expect(choice('投稿')).toBeTruthy()
+  }
+}, 15_000)
+it('文字で「はい」と打っても進まず、ボタンで進む', async () => {
+  fake.results = [post(), { state: 'done', text: '投稿しました。' }]
   await tap($('.press'))
+  ;($('.talk-bar input') as HTMLInputElement).value = 'はい'
+  await tap($('.talk-bar .strong'))
+  expect(fake.answers).toEqual([])
+  await tap(choice('投稿'))
+  expect(fake.answers).toEqual([['p', true]])
+})
+it('はっきりしない返事は、もう一度たずねる。黙っていれば、ボタンのまま残る', async () => {
+  hears('やあと投稿', 'いいよ', null)
+  fake.results = [post()]
+  await tap($('.press'))
+  await later()
+  await later()
+  expect(fake.spoken.at(-1)).toContain('「はい」か「やめて」')
   expect(fake.answers).toEqual([])
   expect(choice('投稿')).toBeTruthy()
+})
+it('直しや別の話は、いまの確認をやめて、AIに渡す', async () => {
+  hears('やあと投稿', 'はい、でも「こんばんは」に直して', null)
+  fake.results = [post(), post()]
+  await tap($('.press'))
+  await later()
+  expect(fake.prompts).toEqual(['やあと投稿', 'はい、でも「こんばんは」に直して'])
+  expect(fake.answers).toEqual([])
+})
+it('声の「はい」で鍵を開けなければ、ボタンを押してもらう', async () => {
+  hears('やあと投稿', 'はい')
+  fake.results = [post(), { state: 'done', text: '投稿しました。' }]
+  await tap($('.press'))
+  fake.cold = true
+  await later()
+  expect(fake.answers).toEqual([])
+  expect($('.pick').textContent).toContain('Face ID')
+  fake.cold = false
   await tap(choice('投稿'))
   expect(fake.answers).toEqual([['p', true]])
 })
 it('声の「やめて」と、やめるボタンでやめる', async () => {
+  hears('やあと投稿', 'やめて', 'やあと投稿', null)
   fake.results = [post(), { state: 'done', text: 'やめました。' }, post(), { state: 'done', text: 'やめました。' }]
   await tap($('.press'))
-  fake.heard = 'やめて'
-  await tap($('.press'))
-  fake.heard = '投稿して、やあ'
+  await later()
   await tap($('.press'))
   await tap(choice('やめる'))
   expect(fake.answers).toEqual([['p', false], ['p', false]])
+})
+it('「はい」と受け取ることば', () => {
+  for (const s of ['はい', 'はい。', 'はい、送って', 'お願いします', '投稿して', 'OK']) expect(answerOf(s)).toBe('yes')
+  for (const s of ['やめて', 'いいえ', 'やめて。']) expect(answerOf(s)).toBe('no')
+  for (const s of ['いいよ', 'うん', '大丈夫です', '結構です']) expect(answerOf(s)).toBe('vague')
+  for (const s of ['はい、でも7時に直して', 'はいと書いて', '送らないと', 'ユイに送って', '']) expect(answerOf(s)).toBeNull()
 })
 it('見せるかどうかは、どの会社に見せるかを出してたずねる', async () => {
   fake.results = [{ state: 'confirm', asks: [{ id: 'l', name: 'look', args: { app: 'messages' } }] }, { state: 'done', text: 'はい。' }]
