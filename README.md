@@ -39,7 +39,7 @@ npm run engine   # engine/ を変えたときだけ。Rust、wasm32-unknown-unkn
 - `src/lib/ai.ts` — AIの会社との通信と、キーの保存。
 - `src/lib/voice.ts` — 録音、話し終わり、読み上げ。
 - `src/ui/stage.ts`・`wave.ts` — 舞台と波形。`settings.ts` — 設定とキー。
-- `public/icons/` — 仮の絵です。`.ghost/materials/app-icon-source.jpg` を置いて `python3 scripts/build-icons.py` で差し替えます。
+- `public/icons/` — `.ghost/materials/app-icon-source.jpg`（オーナーの粘土の絵）から `python3 scripts/build-icons.py` で書き出したアイコン。
 
 ## ライセンス
 

@@ -521,7 +521,6 @@ button.row:active {
 .signin-hero img {
   width: var(--icon-welcome);
   height: var(--icon-welcome);
-  border-radius: var(--radius-app-icon);
 }
 .signin-hero h1 {
   font: var(--text-welcome);

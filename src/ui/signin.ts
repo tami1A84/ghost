@@ -1,5 +1,6 @@
 // 初回の画面（flow.signin）。置くのは「パスキーで始める」と「既存のキーではじめる」の2つだけ。
 // 見た目・ボタンの順・言葉は、@twig の家族で共通（flow.signin）。共通部品のコピー（元はリレーの src/ui/signin.ts）。
+// 違うのは名前と絵だけ。地が黒いので、絵は白い地を抜いた welcome.webp。
 
 import { decode } from 'nostr-tools/nip19'
 import type { NostrKeyInfo } from 'nosskey-sdk'
@@ -76,7 +77,7 @@ export function signinScreen(onDone: Done) {
       h(
         'div',
         { class: 'signin-hero' },
-        h('img', { src: '/icons/icon-512.png', alt: '', width: 112, height: 112 }),
+        h('img', { src: '/icons/welcome.webp', alt: '', width: 112, height: 112 }),
         h('h1', {}, 'ゴースト'),
       ),
       h('div', { class: 'signin-actions' }, notice, start, existing),

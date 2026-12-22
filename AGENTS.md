@@ -9,6 +9,7 @@
 - UI、コピー、キー、AIに見せるもの、送るものを変える前に、`.ghost/` のガイド（`brand.md` から）を読んでください。
 - AIに見せる前の確認と、送る前の確認は外さないでください（`flow.see`、`flow.act`）。確認は oi-kit の承認の段で止めます。
 - APIキーは、AIの会社の API のヘッダーだけに入れます。コード、ログ、リレー、oi-kit に渡さないでください（`flow.key`）。
+- アプリアイコンの元の絵は `.ghost/materials/app-icon-source.jpg` です。描き直さず、`python3 scripts/build-icons.py` で書き出してください。
 - 色・角丸・余白・時間の出どころは `.ghost/materials/tokens.css` だけです。
 - `src/engine/` は `engine/`（Rust）から書き出したものです。直接直さず、`npm run engine` で作り直して、一緒にコミットしてください。
 - 家族の共通部品のコピー（`src/lib/{keys,dom,dates,feed,format,nip17,nip52,people,relays,unlock,keyboard}.ts`、`src/ui/{signin,common}.ts`）を直すときは、ほかのアプリのコピーも同じに直してください（`foundation.family`）。

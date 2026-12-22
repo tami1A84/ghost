@@ -1,7 +1,7 @@
 // 骨組み（HTML、CSS、JS、oi-kit、アイコン）をキャッシュする。
 // 骨組みを変えたら CACHE の番号を上げる。リレーとの通信（WebSocket）と、AIの会社との通信には触らない。
 const CACHE = 'ghost-shell-v1'
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png']
+const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/welcome.webp']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()))

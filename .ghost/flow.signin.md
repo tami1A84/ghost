@@ -13,6 +13,7 @@ Face IDを求めるのは、AIのキーを開くとき、メッセージと写�
 ## Rules
 
 - 初回の画面：アプリアイコン、「ゴースト」、主ボタン「パスキーで始める」、テキストボタン「既存のキーではじめる」。この2つ以外は置かない。
+- 初回の画面のアイコンは、地が黒いので、白い地を抜いた粘土の板（`public/icons/welcome.webp`）。形は粘土のまま、角丸は付けない。
 - 起動時の確認は `getClientCapabilities()`。`extension:prf` が `false` のときだけ使えない扱いにする（`foundation.family`）。`isPrfSupported()` は使わない。
 - `userVerification: 'required'`、`residentKey: 'required'`、SDKのキャッシュは有効で60秒。
 - 置き場所は `ghost.atwig.xyz`（@twig の `foundation.newapps`）。パスキーの rpId は `atwig.xyz`（家族で共通）。
