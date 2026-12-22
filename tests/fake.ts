@@ -1,0 +1,40 @@
+// にせのリレーと鍵。外へは何も出さない。
+import type { Event, EventTemplate, Filter } from 'nostr-tools'
+import { matchFilter } from 'nostr-tools'
+import * as nip44 from 'nostr-tools/nip44'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import type { Io } from '../src/lib/twig'
+
+export class Person {
+  readonly sk = generateSecretKey()
+  readonly pk = getPublicKey(this.sk)
+  event(kind: number, content: string, tags: string[][] = [], at = NOW) {
+    return finalizeEvent({ kind, content, tags, created_at: at }, this.sk)
+  }
+  signer = {
+    getPublicKey: async () => this.pk,
+    nip44Encrypt: async (pk: string, t: string) => nip44.encrypt(t, nip44.getConversationKey(this.sk, pk)),
+    nip44Decrypt: async (pk: string, t: string) => nip44.decrypt(t, nip44.getConversationKey(this.sk, pk)),
+    signEvent: async (t: EventTemplate) => finalizeEvent(t, this.sk),
+  }
+}
+
+export const NOW = Math.floor(Date.now() / 1000)
+
+export function world(me: Person, events: Event[]) {
+  const sent: { relays: string[]; event: Event }[] = []
+  let ok = true
+  const io: Io = {
+    query: async (_: string[], f: Filter) => events.filter((e) => matchFilter(f, e)).slice(0, f.limit),
+    publish: async (relays, event) => {
+      sent.push({ relays, event })
+      if (ok) events.push(event)
+      return ok ? relays : []
+    },
+    reachable: async (r) => !r.includes('down'),
+    sign: async (t) => finalizeEvent(t, me.sk),
+    signer: me.signer,
+    now: () => NOW,
+  }
+  return { io, sent, fail: () => (ok = false) }
+}

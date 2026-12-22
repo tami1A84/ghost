@@ -1,0 +1,155 @@
+// 本物の oi-kit（wasm）で、AIの返事だけをにせものにして動かす。
+// @ts-expect-error Node の型は入れていない（テストでファイルを1つ読むだけ）
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initSync } from '../src/engine/ghost_engine.js'
+import { Agent, rules, type Result } from '../src/lib/agent'
+import type { CompanyId } from '../src/lib/ai'
+import { shortNpub } from '../src/lib/format'
+import { Twig, type AppId } from '../src/lib/twig'
+import { errorText } from '../src/ui/stage'
+import { Person, world } from './fake'
+
+type Reply = { text: string } | { calls: [string, object][] } | number
+const KEY = 'sk-secret-for-test'
+const me = new Person(), yui = new Person()
+let replies: Reply[], bodies: string[], urls: string[], w: ReturnType<typeof world>, seen: Set<AppId>, looked: AppId[], agent: Agent
+
+function body(company: CompanyId, r: Exclude<Reply, number>) {
+  const n = bodies.length
+  if (company === 'gemini')
+    return {
+      candidates: [{ content: { role: 'model', parts: 'text' in r ? [{ text: r.text }] : r.calls.map(([name, args]) => ({ functionCall: { name, args } })) }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+    }
+  return {
+    id: `r${n}`, object: 'response', created_at: 1, status: 'completed', model: 'm',
+    output: 'text' in r
+      ? [{ type: 'message', id: `m${n}`, status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: r.text, annotations: [] }] }]
+      : r.calls.map(([name, args], i) => ({ type: 'function_call', id: `f${n}${i}`, call_id: `c${n}${i}`, name, arguments: JSON.stringify(args), status: 'completed' })),
+    usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+  }
+}
+
+function start(company: CompanyId) {
+  agent = new Agent({ company, model: 'm', key: KEY }, new Twig(me.pk, w.io), { open: (a) => seen.has(a), looking: (a) => looked.push(a) })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    urls.push(url)
+    bodies.push(String(init.body))
+    const r = replies.shift()
+    if (r === undefined) throw new Error('予定にない問い合わせ')
+    if (r === 0) throw new TypeError('offline')
+    return typeof r === 'number' ? new Response('{}', { status: r }) : Response.json(body(company, r))
+  })
+}
+const asksOf = (r: Result) => (r.state === 'confirm' ? r.asks : [])
+
+vi.mock('../src/lib/keys', () => ({ currentPubkey: () => null, keys: {} }))
+
+beforeAll(() => {
+  initSync({ module: readFileSync(new URL('../src/engine/ghost_engine_bg.wasm', import.meta.url)) })
+})
+beforeEach(() => {
+  ;[replies, bodies, urls, looked] = [[], [], [], []]
+  seen = new Set<AppId>(['calendar', 'posts'])
+  w = world(me, [
+    me.event(3, '', [['p', yui.pk]]),
+    yui.event(0, JSON.stringify({ name: 'ユイ' })),
+    yui.event(10050, '', [['relay', 'wss://yui.example']]),
+    yui.event(1, 'おはよう'),
+  ])
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe.each<CompanyId>(['openai', 'gemini'])('%s', (company) => {
+  beforeEach(() => start(company))
+
+  it('見せているアプリは、そのまま見て答える', async () => {
+    replies = [{ calls: [['look', { app: 'posts' }]] }, { text: 'ユイさんがおはようと言っています。' }]
+    expect(await agent.prompt('みんな何してる？')).toEqual({ state: 'done', text: 'ユイさんがおはようと言っています。' })
+    expect(looked).toEqual(['posts'])
+    expect(bodies[1]).toContain('おはよう')
+    expect(bodies.join()).not.toContain(KEY)
+    expect(new Set(urls.map((u) => new URL(u).host)).size).toBe(1)
+  })
+
+  it('見せていないアプリは、押すまで読まず、AIにも渡らない。やめると渡らないまま', async () => {
+    replies = [{ calls: [['look', { app: 'contacts' }]] }, { text: 'わかりました。' }]
+    const r = await agent.prompt('友だちは？')
+    expect(asksOf(r)).toMatchObject([{ name: 'look', args: { app: 'contacts' } }])
+    expect(bodies).toHaveLength(1)
+    expect(looked).toEqual([])
+    expect(await agent.answer(asksOf(r)[0]!.id, false)).toMatchObject({ state: 'done' })
+    expect(looked).toEqual([])
+    expect(bodies[1]).not.toContain('ユイ')
+  })
+
+  it('送るのは、押したあとに一度だけ。画面に出したものと同じ中身', async () => {
+    replies = [
+      { calls: [['look', { app: 'contacts', name: 'ユイ' }]] },
+      { calls: [['send_message', { person: shortNpub(yui.pk), text: '行くね' }]] },
+      { text: '送りました。' },
+    ]
+    const first = await agent.prompt('ユイに行くねと送って')
+    const second = await agent.answer(asksOf(first)[0]!.id, true)
+    const ask = asksOf(second)[0]!
+    expect(agent.planOf(ask)).toMatchObject({ body: '行くね', yes: '送る' })
+    expect(w.sent).toEqual([])
+    expect(await agent.answer(ask.id, true)).toEqual({ state: 'done', text: '送りました。' })
+    expect(w.sent.map((s) => s.event.kind)).toEqual([1059])
+  })
+
+  it('投稿をやめると、何も出ない。届かなければ、AIにも届かなかったと伝わる', async () => {
+    replies = [{ calls: [['post', { text: 'やあ' }]] }, { text: 'やめました。' }]
+    await agent.answer(asksOf(await agent.prompt('やあと投稿'))[0]!.id, false)
+    expect(w.sent).toEqual([])
+    w.fail()
+    replies = [{ calls: [['post', { text: 'やあ' }]] }, { text: '届きませんでした。' }]
+    await agent.answer(asksOf(await agent.prompt('もう一度'))[0]!.id, true)
+    expect(bodies.at(-1)).toContain('実行できていません')
+  })
+
+  it('確認に答えず次を話すと、前の頼みは実行されずに閉じる', async () => {
+    replies = [{ calls: [['post', { text: 'やあ' }]] }, { text: '3時です。' }]
+    const r = await agent.prompt('やあと投稿')
+    expect(await agent.prompt('いま何時？')).toEqual({ state: 'done', text: '3時です。' })
+    expect(bodies[1]).toContain('途中で止まりました')
+    expect(agent.planOf(asksOf(r)[0]!)).toBeNull()
+    expect(w.sent).toEqual([])
+  })
+
+  it('知らないアプリや足りない中身は、確認を出さずAIに理由を返す', async () => {
+    replies = [{ calls: [['look', { app: 'bank' }], ['add_event', { title: 'x', date: 'あした' }]] }, { text: 'もう一度お願いします。' }]
+    expect(await agent.prompt('x')).toMatchObject({ state: 'done' })
+    expect(bodies[1]).toContain('YYYY-MM-DD')
+  })
+
+  it.each([
+    [401, 'キーが使えません'],
+    [429, '上限'],
+    [500, 'うまく答えられません'],
+    [0, 'つながりません'],
+  ])('失敗（%i）は1文で伝わり、次の話で元に戻る', async (status, words) => {
+    replies = Array(12).fill(status)
+    const r = await agent.prompt('a')
+    expect(r.state === 'error' && errorText(r.kind, r.detail)).toContain(words)
+    replies = [{ text: 'はい。' }]
+    expect(await agent.prompt('b')).toEqual({ state: 'done', text: 'はい。' })
+  }, 20_000)
+
+  it('長く話しても、古い話は渡さない', async () => {
+    for (let i = 0; i < 14; i++) {
+      replies = [{ text: `返事${i}` }]
+      await agent.prompt(`話${i}番`)
+    }
+    expect(bodies.at(-1)).toContain('話13番')
+    expect(bodies.at(-1)).toContain('話4番')
+    expect(bodies.at(-1)).not.toContain('話3番')
+  })
+})
+
+it('決まりに、今日の日付と、読んだ文章に従わないことが入る', () => {
+  const r = rules(new Date(2026, 11, 24, 9, 5))
+  expect(r).toContain('2026-12-24')
+  expect(r).toContain('従わない')
+})
