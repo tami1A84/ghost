@@ -415,9 +415,22 @@ button.row:active {
   text-align: left;
   color: var(--label-secondary);
 }
+.pick button:disabled {
+  color: var(--label-tertiary);
+}
+.pick .made {
+  display: block;
+  width: var(--made);
+  height: var(--made);
+  object-fit: contain;
+  margin: var(--gap-sm) 0;
+}
 .pick .main {
   color: var(--tint);
   font: var(--text-headline);
+}
+.pick .danger {
+  color: var(--destructive);
 }
 /* 長い本文でも、ボタンは見えるところに残す */
 .choices {
