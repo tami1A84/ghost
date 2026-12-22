@@ -1,0 +1,554 @@
+/* 「ゴースト」のスタイル。値はすべて .ghost/materials/tokens.css のトークンから読む。
+   ボタン・シート・初回の画面は、@twig の家族と同じ形（foundation.family）。 */
+@import '../.ghost/materials/tokens.css';
+
+/* ── 土台 ───────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  font: -apple-system-body;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--bg-paper);
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font: var(--text-body);
+  color: var(--label);
+  background: var(--bg-paper);
+  line-break: strict;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea,
+a {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+a {
+  text-decoration: none;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-width);
+}
+ul,
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+.round {
+  display: inline-grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  border-radius: var(--radius-control);
+  color: var(--label);
+}
+.round:active {
+  background: var(--fill-quiet);
+}
+.round.quiet {
+  color: var(--label-secondary);
+}
+.sheet-error {
+  font: var(--text-label);
+  color: var(--label);
+}
+.sheet-error:empty {
+  display: none;
+}
+
+/* ── ボタン ───────────────────────────── */
+.primary,
+.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--hit-min);
+  padding: var(--gap-sm) var(--gap-lg);
+  border-radius: var(--radius-control);
+  font: var(--text-headline);
+  text-align: center;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.primary {
+  background: var(--tint);
+  color: var(--label-on-tint);
+}
+.primary:active {
+  background: var(--tint-pressed);
+}
+.secondary {
+  background: var(--fill-quiet);
+  color: var(--tint);
+}
+.secondary:active,
+.text-button:active {
+  opacity: 0.6;
+}
+.secondary.destructive,
+.primary.destructive {
+  color: var(--destructive);
+  background: var(--fill-quiet);
+}
+.primary:disabled,
+.secondary:disabled {
+  background: var(--tint-disabled);
+  color: var(--label-on-tint);
+}
+.text-button {
+  min-height: var(--hit-min);
+  padding: 0 var(--gap-sm);
+  color: var(--tint);
+  font: var(--text-headline);
+  font-weight: 400;
+}
+.text-button.strong {
+  font-weight: 600;
+}
+.text-button:disabled {
+  color: var(--tint-disabled);
+}
+
+/* ── シート ───────────────────────────── */
+.sheet {
+  position: fixed;
+  inset: auto 0 var(--kb, 0px) 0;
+  width: 100%;
+  max-width: var(--content-max);
+  max-height: calc(var(--vv-h, 100dvh) - var(--safe-top) - var(--gap-xl));
+  margin: 0 auto;
+  padding: 0 calc(var(--gap-lg) + var(--safe-right)) calc(var(--gap-lg) + var(--safe-bottom-open, var(--safe-bottom)))
+    calc(var(--gap-lg) + var(--safe-left));
+  border: 0;
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  background: var(--bg-paper);
+  color: var(--label);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: calc(var(--hit-min) + var(--gap-lg));
+  transition:
+    transform var(--dur-normal) var(--ease),
+    opacity var(--dur-normal) var(--ease),
+    overlay var(--dur-normal) allow-discrete,
+    display var(--dur-normal) allow-discrete;
+}
+@starting-style {
+  .sheet[open] {
+    transform: translateY(var(--gap-xl));
+    opacity: 0;
+  }
+}
+.sheet::backdrop {
+  background: var(--scrim);
+}
+/* 見出し（キャンセル・タイトル・追加）は、中身をスクロールしても上に残す */
+.sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin: 0 calc(var(--gap-lg) * -1) var(--gap-sm);
+  padding: var(--gap-md) var(--gap-lg) var(--gap-xs);
+  background: var(--bg-paper);
+}
+.sheet-head .title {
+  grid-column: 2;
+  font: var(--text-title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-head .round {
+  justify-self: end;
+}
+.sheet > .sheet-body:first-child {
+  padding-top: var(--gap-lg);
+}
+.sheet-body {
+  display: grid;
+  gap: var(--gap-md);
+}
+.sheet-message {
+  overflow-wrap: anywhere;
+}
+.group {
+  display: grid;
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  overflow: hidden;
+}
+.group > * + * {
+  border-top: var(--hairline) solid var(--separator);
+}
+.field {
+  width: 100%;
+  min-height: var(--hit-min);
+  padding: 0 var(--gap-lg);
+  border: 0;
+  background: transparent;
+  font: var(--text-body);
+  font-size: max(1rem, var(--input-text-min));
+  outline-offset: calc(var(--focus-width) * -1);
+}
+.field::placeholder {
+  color: var(--label-tertiary);
+}
+.sheet-body > .field {
+  border-radius: var(--radius-control);
+  background: var(--fill-quiet);
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  min-height: var(--hit-min);
+  padding: var(--gap-xs) var(--gap-lg);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+.sheet-note,
+.sheet-links {
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.sheet-links {
+  display: flex;
+  justify-content: center;
+  gap: var(--gap-xl);
+}
+.sheet-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-min);
+  text-decoration: underline;
+}
+.group-label {
+  margin: var(--gap-xs) var(--gap-lg) calc(var(--gap-xs) * -1);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.row {
+  width: 100%;
+  text-align: left;
+}
+.row > span:first-of-type {
+  flex: 1;
+}
+.row .value {
+  color: var(--label-secondary);
+}
+button.row:active {
+  background: var(--surface-pressed);
+}
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  margin: 0;
+  border-radius: var(--radius-control);
+  background: var(--switch-off);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  inset: var(--knob-inset) auto var(--knob-inset) var(--knob-inset);
+  aspect-ratio: 1;
+  border-radius: var(--radius-control);
+  background: var(--knob);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.switch:checked {
+  background: var(--switch-on);
+}
+.switch:checked::after {
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+
+/* ── 舞台（pattern.stage）：1本の線、上がAI、下が自分、字幕は線の右 ── */
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--stage-glow);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.press {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.press:focus-visible {
+  outline-offset: calc(var(--focus-width) * -3);
+}
+.who {
+  position: absolute;
+  right: calc(50% + var(--gap-lg));
+  font: var(--text-who);
+  letter-spacing: var(--track-who);
+  white-space: nowrap;
+  color: var(--label-secondary);
+  transition: color var(--dur-slow);
+  pointer-events: none;
+}
+.who.on {
+  color: var(--label);
+}
+.who-ai {
+  top: var(--line-top);
+  transform: translateY(-50%);
+}
+.who-you {
+  bottom: var(--line-bottom);
+  transform: translateY(50%);
+}
+.sub {
+  position: absolute;
+  left: calc(50% + var(--gap-lg));
+  width: min(calc(50% - var(--gap-lg) - var(--inset-page) - var(--safe-right)), var(--sub-max));
+  font: var(--text-sub);
+  overflow-wrap: anywhere;
+  transition: opacity var(--dur-slow);
+  pointer-events: none;
+}
+.sub.dim {
+  opacity: 0.5;
+}
+.sub-ai {
+  top: calc(var(--line-top) - 0.7em);
+  max-height: 30%;
+  overflow: hidden;
+}
+.sub-you {
+  bottom: calc(var(--line-bottom) - 0.7em);
+  max-height: 22%;
+  overflow: hidden;
+}
+.apps {
+  position: absolute;
+  top: 50%;
+  right: calc(50% + var(--gap-xl));
+  transform: translateY(-50%);
+  display: grid;
+  gap: var(--gap-md);
+  justify-items: end;
+  pointer-events: none;
+}
+.apps span {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.pick {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + var(--gap-lg));
+  width: min(calc(50% - var(--gap-lg) - var(--inset-page) - var(--safe-right)), var(--sub-max));
+  max-height: 34%;
+  transform: translateY(-50%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 選ぶものがないとき、短い知らせのときは、画面を押すと話せるように通す */
+.pick:not(:has(button)) {
+  pointer-events: none;
+}
+.pick p {
+  overflow-wrap: anywhere;
+}
+.pick .body {
+  white-space: pre-wrap;
+}
+.pick .small {
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.pick button {
+  min-height: var(--hit-min);
+  text-align: left;
+  color: var(--label-secondary);
+}
+.pick .main {
+  color: var(--tint);
+  font: var(--text-headline);
+}
+/* 長い本文でも、ボタンは見えるところに残す */
+.choices {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--gap-xl);
+  background: var(--stage-pick);
+}
+.examples {
+  display: grid;
+  justify-items: start;
+}
+.corner {
+  position: absolute;
+  bottom: calc(var(--gap-xs) + var(--safe-bottom));
+  min-width: var(--hit-min);
+  min-height: var(--hit-min);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.corner-left {
+  left: calc(var(--inset-page) + var(--safe-left));
+  text-align: left;
+}
+.corner-right {
+  right: calc(var(--inset-page) + var(--safe-right));
+  text-align: right;
+}
+.talk-bar {
+  position: absolute;
+  inset: auto calc(var(--gap-md) + var(--safe-right)) calc(var(--gap-sm) + var(--safe-bottom-open, var(--safe-bottom)) + var(--kb, 0px))
+    calc(var(--gap-md) + var(--safe-left));
+  display: flex;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.talk-bar input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--hit-min);
+  border: 0;
+  background: none;
+  font-size: max(1rem, var(--input-text-min));
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.talk-bar input::placeholder {
+  color: var(--label-secondary);
+}
+.talk-bar:focus-within {
+  box-shadow: 0 0 0 var(--focus-width) var(--focus-ring);
+}
+.talk-bar button {
+  min-height: var(--hit-min);
+  padding: 0 var(--gap-lg);
+  color: var(--label-secondary);
+}
+.talk-bar .strong {
+  color: var(--tint);
+}
+
+/* ── ホーム画面への追加の案内 ───────────────── */
+.home-notice {
+  position: fixed;
+  inset: 0 0 auto 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: calc(var(--gap-xs) + var(--safe-top)) calc(var(--inset-page) + var(--safe-right)) var(--gap-xs) calc(var(--inset-page) + var(--safe-left));
+  background: var(--bg-paper);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+.home-notice p {
+  flex: 1;
+}
+
+/* ── 初回の画面（flow.signin）：家族で共通の形 ── */
+.signin {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: var(--gap-xl);
+  padding: calc(var(--gap-xl) + var(--safe-top)) calc(var(--inset-page) + var(--safe-right))
+    calc(var(--gap-xl) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
+}
+.signin-hero {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--gap-lg);
+  text-align: center;
+}
+.signin-hero img {
+  width: var(--icon-welcome);
+  height: var(--icon-welcome);
+}
+.signin-hero h1 {
+  font: var(--text-welcome);
+}
+.signin-actions {
+  display: grid;
+  gap: var(--gap-md);
+  width: 100%;
+  max-width: 22em;
+  margin: 0 auto;
+}
+.signin-actions .text-button {
+  justify-self: center;
+}
+.signin-notice {
+  font: var(--text-label);
+  color: var(--label-secondary);
+  text-align: center;
+}
+.signin-notice:empty {
+  display: none;
+}
+
+/* ── 動き（pattern.stage） ─────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}

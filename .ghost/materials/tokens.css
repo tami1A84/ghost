@@ -1,0 +1,91 @@
+/* 「ゴースト」デザイントークン。スタイルはこのカスタムプロパティだけで書く。
+   色・角丸・余白・時間を直接書かない。値を変えるときはこのファイルだけを編集する。
+   いつも暗い1つの見た目。名前と、余白・角丸・動きの値は @twig の家族と同じ（foundation.family）。 */
+
+:root {
+  color-scheme: dark;
+
+  /* ── 色：地と面 ───────────────────────── */
+  --bg-paper: #000000;          /* 舞台と初回の画面の地 */
+  --surface: #101B20;           /* シートの中のグループ、文字の入力欄 */
+  --surface-pressed: #1A282E;
+  --fill-quiet: #101B20;
+  --scrim: rgba(0, 0, 0, 0.60);
+  --stage-glow: radial-gradient(ellipse 46% 58% at 50% 58%, #071E26 0%, #031118 42%, #000000 82%); /* 中央だけに浮かぶ深い青緑 */
+  --stage-pick: #051820;        /* 確認のボタンの下。--stage-glow の中央に合わせる */
+
+  /* ── 色：文字 ─────────────────────────── */
+  --label: #FFFFFF;
+  --label-secondary: #A9B3B7;   /* 地の上で9.5:1 */
+  --label-tertiary: #7C888D;
+  --label-on-tint: #0B1204;
+
+  /* ── 色：線の光。押せるものと、声だけ ─────────── */
+  --tint: #E8F2B8;
+  --tint-pressed: #CBD79A;
+  --tint-disabled: #4A5140;
+  --focus-ring: #E8F2B8;
+  --destructive: #FF9A8A;       /* 消す。文言と確認でも伝える */
+  --line-still: #FFFFFF;        /* 静かな線。src/ui/wave.ts と同じ値 */
+  --line-voice: #E8F2B8;        /* 声の針。src/ui/wave.ts と同じ値 */
+  --separator: rgba(255, 255, 255, 0.14);
+
+  /* ── スイッチ ─────────────────────────── */
+  --switch-off: #39464C;
+  --switch-on: #7F9A3A;
+  --knob: #FFFFFF;
+  --switch-width: 50px;
+  --switch-height: 30px;
+  --knob-inset: 3px;
+
+  /* ── 文字。基準サイズはDynamic Type（-apple-system-body）に従う ── */
+  --font-ui: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+  --text-title: 600 1.0625rem/1.3 var(--font-ui);
+  --text-headline: 600 1rem/1.3 var(--font-ui);
+  --text-body: 400 1rem/1.45 var(--font-ui);
+  --text-label: 400 0.8125rem/1.35 var(--font-ui);
+  --text-sub: 400 1.0625rem/1.4 var(--font-ui);          /* 字幕 */
+  --text-who: 400 0.75rem/1 var(--font-ui);              /* AI AGENT、YOU */
+  --track-who: 0.22em;
+  --text-welcome: 700 2.125rem/1.2 var(--font-ui);       /* 初回の画面のアプリ名（家族で共通） */
+  --input-text-min: 16px;       /* 入力欄の文字の下限（Safariに拡大させない） */
+
+  /* ── 舞台の位置 ─────────────────────────── */
+  --line-top: 11.5%;
+  --line-bottom: 12.5%;
+  --sub-max: 34rem;
+
+  /* ── 余白は5段（家族で共通） ───────────────── */
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 12px;
+  --gap-lg: 16px;
+  --gap-xl: 24px;
+  --inset-page: 16px;
+
+  /* ── 角丸（家族で共通） ─────────────────────── */
+  --radius-control: 9999px;
+  --radius-surface: 22px;
+
+  /* ── サイズ（家族で共通） ─────────────────────── */
+  --hit-min: 44px;
+  --icon: 22px;
+  --icon-stroke: 1.75;
+  --icon-welcome: 112px;
+  --focus-width: 2px;
+  --hairline: 0.5px;
+  --content-max: 40rem;
+
+  /* ── モーション ───────────────────────────── */
+  --dur-fast: 120ms;
+  --dur-normal: 240ms;
+  --dur-slow: 550ms;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* ── セーフエリア ─────────────────────────── */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
