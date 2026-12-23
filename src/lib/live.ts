@@ -2,12 +2,11 @@
 // 声のモデルは話し相手だけをし、アプリのことは「任せる」知らせを出す。受け取ったこちらの Agent が働き、結果を返して話してもらう。
 // GPT-Live には道具も、確認に答える手立ても渡さない。何を言っても、送る・消すには届かない（flow.act）。
 
+import { VOICE } from './ai'
 import { dateWithWeekday, todayKey } from './dates'
 import { audioSession, sharedAudio } from './voice'
 
 export const LIVE_MODEL = 'gpt-live-1.2'
-/** GPT-Live の日本語の声 */
-const VOICE = 'harema'
 /** 黙っていると、料金の安い待ち受けに入るまで（秒） */
 const STANDBY_S = 15
 /** 黙ったままなら終える */

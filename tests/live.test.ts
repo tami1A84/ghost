@@ -7,6 +7,7 @@ vi.mock('../src/lib/voice', () => ({
     createMediaStreamSource: () => ({ connect: () => {} }),
   }),
 }))
+import { READER } from '../src/lib/ai'
 import { Live, liveSession, MicError, Talk, type LiveHooks } from '../src/lib/live'
 
 class Track extends EventTarget {
@@ -93,6 +94,8 @@ it('始め方：声のモデルには道具を渡さず、記録を残さず、�
   await open(async (sdp, session) => ((asked = [sdp, session]), 'answer'))
   expect(asked[0]).toBe('offer')
   expect(asked[1]).toMatchObject({ model: 'gpt-live-1.2', delegation: { type: 'client' }, store: false, wake_policy: { type: 'speech' }, idle_timeout_s: 15 })
+  // 会話と確認の読み上げは、同じ声
+  expect(asked[1].audio.output.voice).toBe(READER.audio.output.voice)
   expect(JSON.stringify(liveSession())).not.toContain('tools')
   // HTTP で始まっているので、session.start は送らない
   expect(sent('session.start')).toEqual([])

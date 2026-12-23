@@ -18,11 +18,14 @@ iPhone の Safari（ホーム画面の Web アプリ）向け。[oi-kit](https:/
 | キー | 聞く・話す | 考える・アプリを使う | 声の料金の目安 |
 |---|---|---|---|
 | OpenAI | GPT-Live（`gpt-live-1.2`）。聞きながら話し、途中で口をはさめる | `gpt-6-luna`（別料金） | 会話中 1分0.05ドル、待ち受け 1分0.02ドル（2026-12-20 に見た料金） |
-| Gemini | 1回ずつ録音して、端末の声で読み上げる | `gemini-3.5-flash-lite` | 録音した分だけ |
+| Gemini | 1回ずつ録音して、Gemini の声（`gemini-3.8-flash-lite-tts`）で返す | `gemini-3.5-flash-lite` | 録音した分と、読み上げ10秒0.0015ドル（2027年から0.003ドル）。無料枠あり |
 
 押すと始まり、押すと終わります。45秒黙る、10分たつ、画面を離れる、でも終わります。
 GPT-Live につながらないときは、そう出して、1回ずつのやり方で聞きます。
 送る前の確認は、どちらでもこのアプリが読み上げて聞きます。そのあいだ、GPT-Live にマイクは渡しません。
+
+声はぜんぶ AI の声で、iPhone の読み上げは使いません。確認のように、書いてあるとおりに読むところは、OpenAI では `gpt-realtime-2.1-mini`（読み上げ1分0.024ドルほど）が、GPT-Live と同じ声で読みます。
+読んだ文が画面と違ったとき、最後まで読めなかったときは、そう出して、ボタンだけで決めてもらいます。
 
 ## 声でできること
 
@@ -65,7 +68,8 @@ npm run engine   # engine/ を変えたときだけ。Rust、wasm32-unknown-unkn
 - `src/lib/acts.ts` — 8つのアプリに書く計画。`picture.ts` — 絵文字と写真の画像。
 - `src/lib/ai.ts` — AIの会社との通信と、キーの保存。
 - `src/lib/live.ts` — GPT-Live との会話。oi-kit の [Huddle](https://goose-docs.ai/docs/oi-kit/demos/huddle/) と同じ分け方で、声のモデルが話し、任されたことを `agent.ts` が引き受ける。oi-kit の声の部品（`oi-kit-providers`）はブラウザ向けに組めない（`reqwest` の転送の設定がブラウザ版にない）ので、ここは TypeScript で書いた。
-- `src/lib/voice.ts` — 録音、話し終わり、読み上げ。
+- `src/lib/read.ts` — 決まった文を AI の声で読み、頼んだとおりに読めたかを確かめる。
+- `src/lib/voice.ts` — 録音、話し終わり。
 - `src/ui/stage.ts`・`wave.ts` — 舞台と波形。`settings.ts` — 設定とキー。
 - `public/icons/` — `.ghost/materials/app-icon-source.jpg`（オーナーの粘土の絵）から `python3 scripts/build-icons.py` で書き出したアイコン。
 

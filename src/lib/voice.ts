@@ -1,4 +1,4 @@
-// 声（flow.voice）。聞くのは録音、話すのは端末の読み上げ。Gemini のとき、確認のとき、GPT-Live につながらないときに使う。
+// 聞く（flow.voice）。録音して、話し終わりを見分ける。Gemini のとき、確認のとき、GPT-Live につながらないときに使う。読むのは read.ts。
 // Safari の聞き取り（SpeechRecognition）は使わない：音を鳴らしたあと黙ることがある（WebKit 321436）。
 
 const RATE = 16_000
@@ -39,7 +39,9 @@ export class Turn {
 }
 
 type Session = { type: string }
+let chosen = false
 export const audioSession = (type: 'play-and-record' | 'playback') => {
+  chosen = true
   const s = (navigator as Navigator & { audioSession?: Session }).audioSession
   if (s) s.type = type
 }
@@ -50,14 +52,15 @@ export const sharedAudio = () => (ctx ??= new AudioContext())
 /** 押した処理の中で呼ぶ。Safari は、押したときにだけ音を出す・聞く用意ができる。 */
 export function wakeAudio() {
   ctx ??= new AudioContext()
+  // 消音スイッチが入っていても、声が出るようにする。マイクを開いているあいだは変えない
+  if (!chosen) audioSession('playback')
   if (ctx.state !== 'running') void ctx.resume().catch(() => {})
-  const S = globalThis.speechSynthesis
-  if (S && !primed) {
-    primed = true
-    S.speak(new SpeechSynthesisUtterance(''))
-  }
+  // 音のない音を1つ鳴らしておくと、このあと届く声を鳴らせる
+  const node = ctx.createBufferSource()
+  node.buffer = ctx.createBuffer(1, 1, 24_000)
+  node.connect(ctx.destination)
+  node.start()
 }
-let primed = false
 
 /** 聞く。onSound には波形のための周波数の並びを渡す。マイクが許されなければ投げる。open は、もう開いているマイク（止めずに残す）。 */
 export async function listen(onSound: (freq: Uint8Array) => void, open?: MediaStream | null): Promise<Listening> {
@@ -152,42 +155,4 @@ export function wav(samples: Float32Array, rate: number): Blob {
   v.setUint32(40, samples.length * 2, true)
   samples.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true))
   return new Blob([v.buffer as ArrayBuffer], { type: 'audio/wav' })
-}
-
-export function hush() {
-  globalThis.speechSynthesis?.cancel()
-}
-
-/** 'end' は最後まで読めた。'cap' は終わりの知らせが来なかった。'none' は声が出なかった。 */
-export type Spoken = 'end' | 'cap' | 'none'
-
-/** 読み上げる。終わりの知らせが来ない端末のために、長さから上限を置く。 */
-export function speak(text: string, onStart: () => void): Promise<Spoken> {
-  return new Promise((resolve) => {
-    const S = globalThis.speechSynthesis
-    if (!S || typeof SpeechSynthesisUtterance === 'undefined') return resolve('none')
-    const u = new SpeechSynthesisUtterance(text)
-    u.lang = 'ja-JP'
-    const voice = S.getVoices().find((v) => /^ja/i.test(v.lang))
-    if (voice) u.voice = voice
-    let began = false
-    const finish = (how: Spoken) => {
-      clearTimeout(silent)
-      clearTimeout(cap)
-      resolve(how)
-    }
-    const silent = setTimeout(() => {
-      if (began) return
-      S.cancel()
-      finish('none')
-    }, 2_500)
-    const cap = setTimeout(() => finish('cap'), 4_000 + text.length * 400)
-    u.onstart = () => {
-      began = true
-      onStart()
-    }
-    u.onend = () => finish(began ? 'end' : 'none')
-    u.onerror = () => finish(began ? 'cap' : 'none')
-    S.speak(u)
-  })
 }

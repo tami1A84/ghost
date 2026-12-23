@@ -10,12 +10,13 @@ import { button, h, replaceChildren } from '../lib/dom'
 import { Live, MicError, type LiveEnd } from '../lib/live'
 import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
+import { hush, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
 import { keys, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
 import { APPS, Twig, type AppId } from '../lib/twig'
 import { isWarm, unlock } from '../lib/unlock'
-import { hush, listen, speak, wakeAudio, type Listening } from '../lib/voice'
+import { listen, wakeAudio, type Listening } from '../lib/voice'
 import { confirmSheet, homeScreenNotice, isUserCancel } from './common'
 import { keySheet, openSettings } from './settings'
 import { Wave, type Mood } from './wave'
@@ -27,6 +28,8 @@ const SAY = {
   noMic: 'マイクを使えません。文字で話しかけられます。',
   locked: '鍵を開けませんでした。もう一度お試しください。',
   press: '画面のボタンで決めてください。',
+  off: '違う読み方をしたかもしれません。画面を見て、ボタンで決めてください。',
+  mute: '最後まで読み上げられませんでした。画面を見て、ボタンで決めてください。',
   yesNo: '「はい」か「やめて」で答えてください。',
   face: 'Face IDを開くので、画面のボタンを押してください。',
   choose: '写真を選んでください。',
@@ -230,8 +233,8 @@ export function stage(me: string, onSignedOut: () => void) {
 
   // ── 話す ─────────────────────────────
 
-  /** 字幕を出しながら話す。最後まで読めて、途中で止められなければ true。 */
-  async function say(text: string): Promise<boolean> {
+  /** 字幕を出しながら話す。途中で止められたら null。 */
+  async function say(text: string): Promise<Spoken | null> {
     const my = ++turn
     setMood('speaking')
     textAi.textContent = ''
@@ -247,18 +250,18 @@ export function stage(me: string, onSignedOut: () => void) {
         wave.say(c)
       }, ms)
     }
-    const spoken = await speak(text, () => my === turn && reveal(120))
-    if (my !== turn) return clearInterval(timer), false
+    const spoken = await speak(access!, text, () => my === turn && reveal(120))
+    if (my !== turn) return clearInterval(timer), null
     if (spoken === 'none') {
       reveal(46)
       await new Promise((r) => setTimeout(r, (chars.length - shown) * 46 + 200))
-      if (my !== turn) return clearInterval(timer), false
+      if (my !== turn) return clearInterval(timer), null
     }
     clearInterval(timer)
     textAi.textContent = text
     rest()
     ai.classList.remove('dim')
-    return spoken === 'end'
+    return spoken
   }
 
   /** 確認を読み上げ、終わってから聞く。読み上げの途中で押されたら、声の「はい」は受け付けない。 */
@@ -269,8 +272,11 @@ export function stage(me: string, onSignedOut: () => void) {
     const app = appOf(ask)
     const plan = app ? null : agent.planOf(ask)
     if (!app && !plan) return
-    const whole = await say(lead || (app ? seeText(app) : readout(plan!)))
-    if (!plan || plan.danger || plan.choose || !whole || asks[0] !== ask) return
+    const spoken = await say(lead || (app ? seeText(app) : readout(plan!)))
+    if (!plan || !spoken || asks[0] !== ask) return
+    // 頼んだとおりに最後まで読めたと分かるときだけ、声の「はい」を受け付ける
+    if (spoken !== 'end') return showAsk(spoken === 'off' ? SAY.off : SAY.mute)
+    if (plan.danger || plan.choose) return
     readId = ask.id
     const my = turn
     // 自分の声が残って入らないように、少しおく

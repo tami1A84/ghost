@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   heard: 'あしたの予定は？' as string | null, results: [] as unknown[], prompts: [] as string[], answers: [] as [string, boolean][],
   published: 0, unlocked: 0, access: true, micFails: false, spoken: [] as string[],
-  ears: 0, say: 'end' as 'end' | 'cap' | 'none', cold: false, plan: {} as object,
+  ears: 0, say: 'end' as 'end' | 'off' | 'cap' | 'none', cold: false, plan: {} as object,
 }))
 vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null }))
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => (fake.published++, []) }))
@@ -13,8 +13,9 @@ vi.mock('../src/lib/unlock', () => ({ isWarm: () => false, unlock: async () => {
   fake.unlocked++
   if (fake.cold) throw new Error('NotAllowedError')
 }, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
+vi.mock('../src/lib/read', () => ({ hush: () => {}, speak: async (_: unknown, t: string) => (fake.spoken.push(t), fake.say) }))
 vi.mock('../src/lib/voice', () => ({
-  wakeAudio: () => {}, hush: () => {}, speak: async (t: string) => (fake.spoken.push(t), fake.say),
+  wakeAudio: () => {},
   listen: async () => {
     fake.ears++
     if (fake.micFails) throw new Error('no mic')
@@ -83,7 +84,7 @@ it('投稿は、最後まで読み上げたあとの、声の「はい」で進�
   expect(fake.answers).toEqual([['p', true]])
 })
 it('最後まで読めていないとき、消すとき、写真が要るときは、声の「はい」で進まない', async () => {
-  for (const [say, plan] of [['cap', {}], ['none', {}], ['end', { danger: true }], ['end', { choose: async () => '' }]] as const) {
+  for (const [say, plan] of [['off', {}], ['cap', {}], ['none', {}], ['end', { danger: true }], ['end', { choose: async () => '' }]] as const) {
     Object.assign(fake, { say, plan, ears: 0, answers: [], results: [post()] })
     document.body.innerHTML = '<div id="app"></div>'
     stage(ME, () => {})
@@ -94,6 +95,15 @@ it('最後まで読めていないとき、消すとき、写真が要るとき�
     await tap($('.press'))
     expect(fake.answers).toEqual([])
     expect(choice('投稿')).toBeTruthy()
+  }
+}, 20_000)
+it('違う読み方をした、読めなかったときは、そう出してボタンで決めてもらう', async () => {
+  for (const [say, note] of [['off', '違う読み方'], ['none', '読み上げられません'], ['cap', '読み上げられません']] as const) {
+    Object.assign(fake, { say, results: [post()], ears: 0 })
+    document.body.innerHTML = '<div id="app"></div>'
+    stage(ME, () => {})
+    await tap($('.press'))
+    await vi.waitFor(() => expect($('.pick').textContent).toContain(note), 4_000)
   }
 }, 15_000)
 it('文字で「はい」と打っても進まず、ボタンで進む', async () => {
