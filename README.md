@@ -71,7 +71,7 @@ npm run engine   # engine/ を変えたときだけ。Rust、wasm32-unknown-unkn
 - `src/lib/read.ts` — 決まった文を AI の声で読み、頼んだとおりに読めたかを確かめる。
 - `src/lib/voice.ts` — 録音、話し終わり。
 - `src/ui/stage.ts`・`wave.ts` — 舞台と波形。`settings.ts` — 設定とキー。
-- `public/icons/` — `.ghost/materials/app-icon-source.jpg`（オーナーの粘土の絵）から `python3 scripts/build-icons.py` で書き出したアイコン。
+- `public/icons/` — `.ghost/materials/app-icon-square.jpg`・`app-icon-maskable.jpg`（オーナーの粘土の絵の地を端まで延ばしたもの）から `python3 scripts/build-icons.py` で書き出したアイコン。初回の画面の `welcome.webp` は元の絵から。
 
 ## ライセンス
 
