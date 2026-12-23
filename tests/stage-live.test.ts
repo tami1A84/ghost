@@ -12,9 +12,12 @@ vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: (
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => [] }))
 vi.mock('../src/lib/picture', () => ({ painter: {}, put: async () => '' }))
 vi.mock('../src/lib/unlock', () => ({ isWarm: () => true, unlock: async () => {}, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
+vi.mock('../src/lib/read', () => ({
+  hush: () => {},
+  speak: async (_: unknown, t: string) => (fake.spoken.push(t), fake.log.push(`読む held=${live?.held}`), fake.say),
+}))
 vi.mock('../src/lib/voice', () => ({
-  wakeAudio: () => {}, hush: () => {},
-  speak: async (t: string) => (fake.spoken.push(t), fake.log.push(`読む held=${live?.held}`), fake.say),
+  wakeAudio: () => {},
   listen: async (_: unknown, open: unknown) => {
     fake.ears++
     fake.streams.push(open)
