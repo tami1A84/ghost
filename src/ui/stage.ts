@@ -1,11 +1,13 @@
 // 舞台（pattern.stage）。画面を押して話す。1本の線、右に字幕、左にいま見ているアプリ。
+// OpenAI のキーなら GPT-Live と話し、アプリのことだけ Agent が引き受ける。Gemini のキーと、つながらないときは1回ずつ聞く（flow.voice）。
 // 送る・投稿する・足すなどは、読み上げて確かめてから、ボタンか声の「はい」で決める（オーナーの決定、2026-12-23）。
 // 消す・外す・リレーを変える・AIに見せるは、ボタンだけ（flow.act）。
 
 import { Acts, type Plan } from '../lib/acts'
 import { Agent, type Ask, type Result } from '../lib/agent'
-import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, transcribe, type Access } from '../lib/ai'
+import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, startLive, transcribe, type Access } from '../lib/ai'
 import { button, h, replaceChildren } from '../lib/dom'
+import { Live, MicError, type LiveEnd } from '../lib/live'
 import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
@@ -31,6 +33,10 @@ const SAY = {
   badPhoto: '写真を読めませんでした。ほかの写真を選んでください。',
   empty: 'うまく答えられませんでした。もう一度お試しください。',
   stopped: 'やめました。',
+  live: '話しかけてください。押すと終わります。',
+  noLive: 'GPT-Liveにつながらないので、1回ずつ聞きます。',
+  long: '10分たったので終わりました。押すと続けられます。',
+  lost: '会話が切れました。押すと続けられます。',
 }
 const ERROR: Record<string, string> = {
   auth: 'AIのキーが使えません。設定で確かめてください。',
@@ -78,6 +84,20 @@ export function stage(me: string, onSignedOut: () => void) {
   let mood: Mood = 'idle'
   /** 進むと、前の返事や読み上げは捨てる */
   let turn = 0
+  /** GPT-Live との会話。つなぎ始めから、終えるまで */
+  let live: Live | null = null
+  /** いま引き受けている、GPT-Live から任されたこと */
+  let liveId: string | null = null
+  /** このキーでは GPT-Live を使えなかった。開き直すまで、1回ずつ聞く */
+  let noLive = false
+  /** Agent が働いている（GPT-Live が話しているあいだも続く） */
+  let working = false
+  /** 決めてもらったことを実行している。途中でやめさせない */
+  let acting = false
+  /** 実行しているあいだに任された、次のこと */
+  let next: { id: string; talk: string } | null = null
+  /** 直前の仕事。重ねて動かさない */
+  let running: Promise<unknown> = Promise.resolve()
 
   const twig = new Twig(me, {
     query,
@@ -129,14 +149,21 @@ export function stage(me: string, onSignedOut: () => void) {
     you.classList.toggle('dim', !youTurn && m !== 'thinking')
     ai.classList.toggle('dim', m !== 'speaking')
     press.setAttribute('aria-label', { idle: '話す', listening: '話し終える', thinking: 'やめる', speaking: '止めて話す' }[m])
+    if (live && !live.held) press.setAttribute('aria-label', '会話を終える')
   }
   const idleText = () => (hasAccess(me) ? SAY.idle : SAY.key)
   function rest(message?: string) {
-    setMood('idle')
-    you.textContent = idleText()
+    if (talking()) setMood('listening')
+    else {
+      setMood('idle')
+      you.textContent = idleText()
+    }
     if (asks.length) showAsk()
-    else if (message) replaceChildren(pick, h('p', { class: 'small', role: 'status' }, message))
+    else if (message) note(message)
   }
+  const note = (message: string) => replaceChildren(pick, h('p', { class: 'small', role: 'status' }, message))
+  /** GPT-Live と話しているところか（確認のあいだは、このアプリが話して聞く） */
+  const talking = () => !!live?.alive && !live.held
   function showApp(id: AppId) {
     if (apps.querySelector(`[data-app="${id}"]`)) return
     apps.append(h('span', { 'data-app': id }, APPS[id].name, h('img', { src: `/apps/${APPS[id].icon}.webp`, alt: '', width: 44, height: 44 })))
@@ -254,27 +281,131 @@ export function stage(me: string, onSignedOut: () => void) {
 
   // ── 考える ─────────────────────────────
 
-  async function work(job: () => Promise<Result>) {
+  async function work(job: () => Promise<Result>, act = false) {
     const my = ++turn
     asks = []
     readId = null
+    acting = act
+    working = true
     replaceChildren(pick)
     setMood('thinking')
     let r: Result
+    const mine = job()
+    running = mine.catch(() => {})
     try {
-      r = await job()
+      r = await mine
     } catch (e) {
       r = { state: 'error', kind: e instanceof AiError ? `http ${e.status}` : isUserCancel(e) ? 'cancel' : 'other', detail: '' }
     }
     if (my !== turn) return
+    acting = working = false
     if (r.state === 'confirm') {
       asks = r.asks
       readId = null
+      // 確認のあいだは、GPT-Live に聞かせず、話させない。確認を読むのも「はい」を聞くのも、このアプリ
+      await live?.hold()
+      if (my !== turn) return
       rest()
       return byVoice ? readAsk() : undefined
     }
-    if (r.state === 'error') return rest(r.kind === 'cancel' ? SAY.locked : errorText(r.kind, r.detail))
-    await say(plain(r.text) || SAY.empty)
+    const text = r.state === 'error' ? (r.kind === 'cancel' ? SAY.locked : errorText(r.kind, r.detail)) : plain(r.text) || SAY.empty
+    await live?.release()
+    if (my !== turn) return
+    if (byVoice && live?.alive) {
+      live.tell(liveId, text)
+      liveId = null
+      rest()
+      // 話し方は GPT-Live に任せるので、したことと失敗は、確かな言葉を画面にも出す
+      if (act || r.state === 'error') note(text)
+    } else if (r.state === 'error') rest(text)
+    else await say(text)
+    const then = next
+    next = null
+    if (then && live?.alive) delegated(then.id, then.talk)
+  }
+
+  // ── GPT-Live と話す ─────────────────────────────
+
+  /** 任されたこと。考えている途中や、確認の途中に来たら、そちらをやめて新しいほうを考える（直しのことが多い）。 */
+  function delegated(id: string, talk: string) {
+    if (acting) return void (next = { id, talk })
+    const busy = running
+    if (working) agent?.stop()
+    hush()
+    ear?.cancel()
+    ear = null
+    liveId = id
+    byVoice = true
+    replaceChildren(apps)
+    void work(async () => {
+      await Promise.race([busy, new Promise((r) => setTimeout(r, 3_000))])
+      return agent!.prompt(talk)
+    })
+  }
+
+  /** 話し始める。つながらなければ、1回ずつ聞くやり方に移る。 */
+  async function converse() {
+    const my = ++turn
+    const a = access!
+    replaceChildren(pick)
+    replaceChildren(apps)
+    textAi.textContent = ''
+    you.textContent = '…'
+    let who: 'you' | 'ai' | null = null
+    let quiet: ReturnType<typeof setTimeout> | undefined
+    const mine: Live = new Live((sdp, session, signal) => startLive(a, sdp, session, signal), {
+      heard: (t) => {
+        if (live !== mine || mine.held) return
+        if (who !== 'you') you.textContent = ''
+        who = 'you'
+        you.textContent += t
+        if (!asks.length && mood === 'listening') replaceChildren(pick)
+      },
+      said: (t) => {
+        if (live !== mine) return
+        if (who !== 'ai') textAi.textContent = ''
+        who = 'ai'
+        textAi.textContent += t
+        ai.scrollTop = ai.scrollHeight
+        setMood('speaking')
+        for (const c of t) wave.say(c)
+        clearTimeout(quiet)
+        quiet = setTimeout(() => {
+          if (live === mine && !mine.held && mood === 'speaking') setMood(working ? 'thinking' : 'listening')
+        }, 900)
+      },
+      asked: (id, talk) => live === mine && delegated(id, talk),
+      sound: (f) => live === mine && mood === 'listening' && wave.hear(f),
+      busy: () => working || (mine.held && mood !== 'idle'),
+      ended: (why) => live === mine && dropped(why),
+    })
+    live = mine
+    setMood('thinking')
+    try {
+      await mine.start()
+    } catch (e) {
+      if (live === mine) live = null
+      if (my !== turn) return
+      if (e instanceof MicError) return openText(SAY.noMic)
+      const status = e instanceof AiError ? e.status : 0
+      if (status === 401) return rest(errorText('http 401'))
+      // このキーで GPT-Live を使えないときは、開き直すまで試さない
+      if (status >= 400 && status < 500) noLive = true
+      const heard = hear(false)
+      note(SAY.noLive)
+      return heard
+    }
+    if (live !== mine) return
+    you.textContent = SAY.live
+    setMood('listening')
+  }
+
+  /** 会話が終わった。考えている途中のことと、出ている確認は残し、結果はこのアプリが読み上げる。 */
+  function dropped(why: LiveEnd) {
+    live = null
+    liveId = next = null
+    if (asks.length || ear || working) return
+    rest(why === 'long' ? SAY.long : why === 'lost' ? SAY.lost : undefined)
   }
 
   /** 言われたこと。確認が出ているあいだの、はっきりした「はい」「やめて」だけは、AIに渡さずここで決める。 */
@@ -319,7 +450,7 @@ export function stage(me: string, onSignedOut: () => void) {
     }
     if (my !== turn) return
     if (app) see.once(app)
-    void work(() => agent!.answer(ask.id, true))
+    void work(() => agent!.answer(ask.id, true), !app)
   }
 
   // ── 聞く ─────────────────────────────
@@ -349,6 +480,7 @@ export function stage(me: string, onSignedOut: () => void) {
   }
   function use(a: Access) {
     agent?.stop()
+    noLive = false
     access = a
     asks = []
     agent = new Agent(a, twig, acts, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: showApp })
@@ -357,7 +489,10 @@ export function stage(me: string, onSignedOut: () => void) {
   async function talk() {
     hush()
     wakeAudio()
-    if (await ready()) await hear(false)
+    if (!(await ready())) return
+    // 確認が出ているあいだの返事は、いつもこのアプリが聞く
+    if (access!.company === 'openai' && !noLive && !asks.length && !live) await converse()
+    else await hear(false)
   }
 
   /** 録音して文字にする。auto は、確認を読み上げたあとに自分から聞くとき。 */
@@ -368,7 +503,7 @@ export function stage(me: string, onSignedOut: () => void) {
     setMood('listening')
     let wav: Blob | null
     try {
-      const mine = await listen((f) => my === turn && wave.hear(f))
+      const mine = await listen((f) => my === turn && wave.hear(f), live?.held ? live.stream : null)
       if (my !== turn) return mine.cancel()
       ear = mine
       wav = await mine.done
@@ -393,10 +528,15 @@ export function stage(me: string, onSignedOut: () => void) {
     hush()
     ear?.cancel()
     ear = null
-    if (mood === 'thinking') {
+    const was = live
+    live = null
+    liveId = next = null
+    was?.end()
+    if (working || mood === 'thinking') {
       agent?.stop()
       asks = []
     }
+    acting = working = false
   }
 
   function openText(message?: string) {
@@ -406,6 +546,11 @@ export function stage(me: string, onSignedOut: () => void) {
   }
 
   press.addEventListener('click', () => {
+    // 会話しているあいだは、どこを押しても終わる（料金もここで止まる）
+    if (live && !live.held) {
+      const said = working ? SAY.stopped : undefined
+      return stop(), rest(said)
+    }
     if (mood === 'listening') return ear ? ear.stop() : (stop(), rest())
     if (mood === 'thinking') return stop(), rest(SAY.stopped)
     void talk()
@@ -468,7 +613,7 @@ export function stage(me: string, onSignedOut: () => void) {
   }
   // 画面から離れたら、聞くのも話すのも止める
   const onHide = () => {
-    if (document.visibilityState !== 'hidden' || mood === 'idle') return
+    if (document.visibilityState !== 'hidden' || (mood === 'idle' && !live)) return
     stop()
     rest()
   }

@@ -44,6 +44,7 @@ export function keySheet(me: string, current: Access | null): Promise<Access | n
   })
   const save = button({ class: 'primary' }, '使う')
   const free = h('p', { class: 'sheet-note', hidden: current?.company !== 'gemini' }, 'Geminiの無料枠では、送ったものがGoogleの製品の改善に使われます。')
+  const live = h('p', { class: 'sheet-note', hidden: current?.company !== 'openai' }, '会話しているあいだ、マイクの音がOpenAIに届きます。声の料金は1分0.05ドルほどです。')
   let company = current?.company ?? null
   field.addEventListener('input', () => {
     const c = companyOf(field.value.trim())
@@ -52,6 +53,7 @@ export function keySheet(me: string, current: Access | null): Promise<Access | n
     model.value = COMPANIES[c].model
     model.hidden = false
     free.hidden = c !== 'gemini'
+    live.hidden = c !== 'openai'
   })
   let saved: Access | null = null
   save.addEventListener('click', async () => {
@@ -85,6 +87,7 @@ export function keySheet(me: string, current: Access | null): Promise<Access | n
     field,
     model,
     free,
+    live,
     save,
     h(
       'p',

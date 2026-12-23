@@ -25,6 +25,14 @@ vi.mock('../src/lib/ai', async (orig) => ({
   ...(await orig<typeof import('../src/lib/ai')>()),
   hasAccess: () => fake.access, openAccess: async () => ({ company: 'openai', model: 'm', key: 'sk-x' }), transcribe: async () => fake.heard,
 }))
+// GPT-Live の会話は stage-live.test.ts。ここでは、つながらないときの1回ずつのやり方を確かめる
+vi.mock('../src/lib/live', () => ({
+  MicError: class extends Error {},
+  Live: class {
+    start = async () => { throw new Error('offline') }
+    end() {}
+  },
+}))
 vi.mock('../src/lib/agent', () => ({
   Agent: class {
     stop() {}

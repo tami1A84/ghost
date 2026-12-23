@@ -97,6 +97,22 @@ export async function transcribe(a: Access, wav: Blob, signal?: AbortSignal): Pr
   return parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim()
 }
 
+/** GPT-Live との会話を始める。返るのは WebRTC の答え。声そのものは、このあとブラウザと OpenAI のあいだを直接流れる。 */
+export async function startLive(a: Access, sdp: string, session: object, signal: AbortSignal): Promise<string> {
+  const body = JSON.stringify({ session, transport: { type: 'webrtc', sdp } })
+  let res: Response
+  try {
+    res = await call(a, `${OPENAI}/live/sessions`, { method: 'POST', body, headers: { 'content-type': 'application/json' } }, signal)
+  } catch {
+    // つながらない、またはブラウザから直接は許されていない（CORS）。見分ける手がかりは、ブラウザがくれない
+    throw new AiError(0)
+  }
+  if (!res.ok) throw new AiError(res.status)
+  const answer = ((await res.json()) as { transport?: { sdp?: unknown } }).transport?.sdp
+  if (typeof answer !== 'string' || !answer) throw new AiError(502)
+  return answer
+}
+
 async function base64(b: Blob): Promise<string> {
   const bytes = new Uint8Array(await b.arrayBuffer())
   let s = ''
