@@ -5,7 +5,7 @@ vi.mock('../src/lib/keys', () => ({
   currentPubkey: () => 'me',
   keys: { nip44Encrypt: async (_: string, t: string) => btoa(t).split('').reverse().join(''), nip44Decrypt: async (_: string, t: string) => atob(t.split('').reverse().join('')) },
 }))
-import { checkAccess, companyOf, forgetAccess, hasAccess, openAccess, saveAccess, send, transcribe, type Access } from '../src/lib/ai'
+import { checkAccess, companyOf, forgetAccess, hasAccess, openAccess, saveAccess, send, startLive, transcribe, type Access } from '../src/lib/ai'
 
 const openai: Access = { company: 'openai', model: 'gpt-6-luna', key: 'sk-abc' }
 const gemini: Access = { company: 'gemini', model: 'gemini-3.5-flash-lite', key: 'AIzaabc' }
@@ -34,6 +34,19 @@ it('キーはヘッダーだけに入り、URLにも本文にも入らない', a
     expect(init.credentials).toBe('omit')
   }
   expect(calls.map((c) => new URL(c.url).host)).toEqual(['api.openai.com', 'generativelanguage.googleapis.com'])
+})
+it('GPT-Live：キーはヘッダーだけ。答えのSDPを返し、だめなら番号で知らせる', async () => {
+  const go = () => startLive(openai, 'offer', { model: 'gpt-live-1.2' }, new AbortController().signal)
+  answer(() => Response.json({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'answer' } }, { status: 201 }))
+  expect(await go()).toBe('answer')
+  const { url, init } = calls.at(-1)!
+  expect(url).toBe('https://api.openai.com/v1/live/sessions')
+  expect(JSON.parse(String(init.body))).toEqual({ session: { model: 'gpt-live-1.2' }, transport: { type: 'webrtc', sdp: 'offer' } })
+  expect(url + String(init.body)).not.toContain(openai.key)
+  answer(() => new Response('', { status: 403 }))
+  await expect(go()).rejects.toMatchObject({ status: 403 })
+  answer(() => { throw new TypeError('Failed to fetch') })
+  await expect(go()).rejects.toMatchObject({ status: 0 })
 })
 it('聞き取り', async () => {
   const wav = new Blob(['x'], { type: 'audio/wav' })

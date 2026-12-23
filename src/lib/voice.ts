@@ -1,4 +1,4 @@
-// 声（flow.voice）。聞くのは録音、話すのは端末の読み上げ。
+// 声（flow.voice）。聞くのは録音、話すのは端末の読み上げ。Gemini のとき、確認のとき、GPT-Live につながらないときに使う。
 // Safari の聞き取り（SpeechRecognition）は使わない：音を鳴らしたあと黙ることがある（WebKit 321436）。
 
 const RATE = 16_000
@@ -39,12 +39,13 @@ export class Turn {
 }
 
 type Session = { type: string }
-const session = (type: 'play-and-record' | 'playback') => {
+export const audioSession = (type: 'play-and-record' | 'playback') => {
   const s = (navigator as Navigator & { audioSession?: Session }).audioSession
   if (s) s.type = type
 }
 
 let ctx: AudioContext | null = null
+export const sharedAudio = () => (ctx ??= new AudioContext())
 
 /** 押した処理の中で呼ぶ。Safari は、押したときにだけ音を出す・聞く用意ができる。 */
 export function wakeAudio() {
@@ -58,13 +59,13 @@ export function wakeAudio() {
 }
 let primed = false
 
-/** 聞く。onSound には波形のための周波数の並びを渡す。マイクが許されなければ投げる。 */
-export async function listen(onSound: (freq: Uint8Array) => void): Promise<Listening> {
-  session('play-and-record')
-  const stream = await navigator.mediaDevices.getUserMedia({
+/** 聞く。onSound には波形のための周波数の並びを渡す。マイクが許されなければ投げる。open は、もう開いているマイク（止めずに残す）。 */
+export async function listen(onSound: (freq: Uint8Array) => void, open?: MediaStream | null): Promise<Listening> {
+  audioSession('play-and-record')
+  const stream = open ?? await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   })
-  const audio = (ctx ??= new AudioContext())
+  const audio = sharedAudio()
   if (audio.state !== 'running') await audio.resume().catch(() => {})
   const source = audio.createMediaStreamSource(stream)
   const analyser = audio.createAnalyser()
@@ -96,10 +97,16 @@ export async function listen(onSound: (freq: Uint8Array) => void): Promise<Liste
     if (r !== 'go') end(r)
   }, 50)
 
+  const track = stream.getAudioTracks()[0]!
+  const cut = () => end(turn.heard ? 'end' : 'cancel')
+
   const done = new Promise<Blob | null>((resolve, reject) => {
     recorder.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop())
-      session('playback')
+      track.removeEventListener('ended', cut)
+      if (!open) {
+        stream.getTracks().forEach((t) => t.stop())
+        audioSession('playback')
+      }
       if (finish !== 'end') return resolve(null)
       try {
         resolve(await toWav(new Blob(chunks, { type: recorder.mimeType }), audio))
@@ -112,7 +119,7 @@ export async function listen(onSound: (freq: Uint8Array) => void): Promise<Liste
       reject(new Error('recorder'))
     }
   })
-  stream.getAudioTracks()[0]!.onended = () => end(turn.heard ? 'end' : 'cancel')
+  track.addEventListener('ended', cut)
   recorder.start()
   return { done, stop: () => end(turn.heard ? 'end' : 'none'), cancel: () => end('cancel') }
 }
