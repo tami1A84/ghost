@@ -50,14 +50,12 @@ export function button(
   return h('button', { type: 'button', ...attrs }, ...children)
 }
 
-/**
- * ファイルを端末に保存する。iPhone などは共有シート（「ファイルに保存」）、ほかはダウンロード。
- * Chrome 系は JSON の共有を受け付けず、canShare() が true でも share() が失敗するので、ダウンロードする。
- */
-export async function saveFile(file: File): Promise<void> {
-  const chromium = /Chrom(e|ium)\//.test(navigator.userAgent)
-  if (!chromium && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] })
+/** ファイルをダウンロードで端末に保存する（連絡先・ポストと同じ）。 */
+export function saveFile(file: File): void {
   const url = URL.createObjectURL(file)
-  h('a', { href: url, download: file.name }).click()
+  const a = h('a', { href: url, download: file.name })
+  document.body.append(a)
+  a.click()
+  a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
