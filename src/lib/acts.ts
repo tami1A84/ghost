@@ -3,7 +3,7 @@
 // 丸ごと置き換わる一覧は、計画のときと実行の直前の2回、最新を読み直し、頼まれた差分だけを当てる。
 
 import type { Event, EventTemplate } from 'nostr-tools'
-import { npubEncode } from 'nostr-tools/nip19'
+import { naddrEncode, npubEncode } from 'nostr-tools/nip19'
 import { newAlbum, sealForAlbum, wrapInvite } from './album'
 import { addDays, dateWithWeekday, fromLocalInput, hm, localTimeZone, parseKey, todayKey } from './dates'
 import { AGGREGATORS, FALLBACK, newestOf, relayList } from './feed'
@@ -29,6 +29,8 @@ export interface Plan {
   /** 消す・外す・リレーを変える。ボタンでだけ決める（声の「はい」では進まない） */
   danger?: boolean
   image?: string
+  /** 足した・変えた予定を iPhone のカレンダーに入れるファイル（このアプリと同じ場所の /ics/）。run が成功すると入る */
+  calendar?: { title: string; path: string }
   /** 写真を1枚選ぶ。選ぶまで実行できない。返すのは画面に出す画像 */
   choose?(file: Blob): Promise<string>
   /** 終わりの言葉を変えたいときだけ文字を返す */
@@ -40,6 +42,12 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const list = (v: unknown) => (Array.isArray(v) ? v : [])
 const TEXT_MAX = 2000
 const lower = (v: unknown) => String(v ?? '').toLowerCase()
+
+/** 1つの予定のファイル。/ics/ はカレンダーのアプリへ取り次ぐ（vercel.json）。v は直す前のキャッシュを使わないため。 */
+export function icsPath(e: Event): string {
+  const d = e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
+  return `/ics/${naddrEncode({ kind: e.kind, pubkey: e.pubkey, identifier: d })}.ics?v=${e.created_at}`
+}
 
 export class Acts {
   constructor(
@@ -471,7 +479,7 @@ export class Acts {
     const day = draft.allDay
       ? `${dateWithWeekday(draft.startDate!)}${draft.endDate! > addDays(draft.startDate!, 1) ? `〜${dateWithWeekday(addDays(draft.endDate!, -1))}` : ''} 終日`
       : `${dateWithWeekday(todayKey(new Date(draft.start! * 1000)))} ${hm(draft.start!)}${draft.end ? `〜${hm(draft.end)}` : ''}`
-    return {
+    const plan: Plan = {
       head: `${prev ? `「${prev.title}」を変える` : what}。${what}は公開されます。`,
       body: [
         draft.title,
@@ -488,9 +496,11 @@ export class Acts {
       done: prev ? '変えました。' : card ? '招待状を作りました。' : '予定に入れました。',
       run: async () => {
         if (prev) await this.unchanged(prev)
-        await this.send(build())
+        const e = await this.send(build())
+        plan.calendar = { title: draft.title, path: icsPath(e) }
       },
     }
+    return plan
   }
 
   private draft(a: Args, prev?: CalEvent): Draft {

@@ -38,6 +38,9 @@ const SAY = {
   stopped: 'やめました。',
   live: '話しかけてください。押すと終わります。',
   noLive: 'GPT-Liveにつながらないので、1回ずつ聞きます。',
+  calendar: 'iPhoneのカレンダーに追加',
+  making: 'カレンダーに入れる準備をしています…',
+  noFile: 'iPhoneのカレンダーに入れる準備ができませんでした。',
   long: '10分たったので終わりました。押すと続けられます。',
   lost: '会話が切れました。押すと続けられます。',
 }
@@ -129,7 +132,10 @@ export function stage(me: string, onSignedOut: () => void) {
   const ai = h('div', { class: 'sub sub-ai', 'aria-live': 'polite' }, textAi)
   const you = h('p', { class: 'sub sub-you' })
   const apps = h('div', { class: 'apps', 'aria-hidden': 'true' })
-  const pick = h('div', { class: 'pick' })
+  const pick = h('div', {})
+  /** 直前に足した・変えた予定を、iPhone のカレンダーに入れるリンク。確認が出ているあいだは隠れる（app.css） */
+  const calendar = h('div', { class: 'cal' })
+  const side = h('div', { class: 'pick' }, pick, calendar)
   const settings = button({ class: 'corner corner-left' }, '設定')
   const toText = button({ class: 'corner corner-right' }, '文字')
   const words = h('input', { type: 'text', placeholder: '話しかける', 'aria-label': '話しかける', autocomplete: 'off', enterkeyhint: 'send' })
@@ -137,7 +143,7 @@ export function stage(me: string, onSignedOut: () => void) {
   const bar = h('form', { class: 'talk-bar', hidden: true }, closeText, words, h('button', { type: 'submit', class: 'strong' }, '聞く'))
   replaceChildren(
     document.getElementById('app')!,
-    h('main', { class: 'stage' }, canvas, press, whoAi, ai, apps, pick, you, whoYou, settings, toText, bar, homeScreenNotice()),
+    h('main', { class: 'stage' }, canvas, press, whoAi, ai, apps, side, you, whoYou, settings, toText, bar, homeScreenNotice()),
   )
   const wave = new Wave(canvas)
 
@@ -285,10 +291,45 @@ export function stage(me: string, onSignedOut: () => void) {
     if (my === turn && document.visibilityState === 'visible') await hear(true)
   }
 
+  // ── iPhone のカレンダー ─────────────────────────────
+
+  let filing = 0
+  function clearCalendar() {
+    filing++
+    replaceChildren(calendar)
+  }
+  /**
+   * 予定のファイルを先に取りに行き、取れたときだけリンクを出す。
+   * ホーム画面の Web アプリは、エラーのページに移ると戻れないので。
+   */
+  async function offerCalendar(event: NonNullable<Plan['calendar']>) {
+    const my = ++filing
+    const show = (...children: HTMLElement[]) => my === filing && replaceChildren(calendar, ...children)
+    const small = (text: string) => h('p', { class: 'small', role: 'status' }, text)
+    show(small(SAY.making))
+    try {
+      const res = await fetch(event.path, { signal: AbortSignal.timeout(20_000) })
+      const file = res.ok && res.headers.get('content-type')?.startsWith('text/calendar') ? await res.text() : ''
+      if (!file.includes('BEGIN:VEVENT')) throw new Error('no file')
+    } catch {
+      show(small(SAY.noFile), button({ onclick: () => void offerCalendar(event) }, 'もう一度'))
+      return
+    }
+    // 同じ画面で開く（ホーム画面の Web アプリで、カレンダーの画面が出る形）。会話中なら終える
+    const link = h('a', { class: 'main', href: event.path }, SAY.calendar)
+    link.addEventListener('click', () => {
+      if (mood === 'idle' && !live) return
+      stop()
+      rest()
+    })
+    show(h('p', { class: 'small' }, event.title), link)
+  }
+
   // ── 考える ─────────────────────────────
 
-  async function work(job: () => Promise<Result>, act = false) {
+  async function work(job: () => Promise<Result>, act = false, plan: Plan | null = null) {
     const my = ++turn
+    if (act) clearCalendar()
     asks = []
     readId = null
     acting = act
@@ -303,6 +344,8 @@ export function stage(me: string, onSignedOut: () => void) {
     } catch (e) {
       r = { state: 'error', kind: e instanceof AiError ? `http ${e.status}` : isUserCancel(e) ? 'cancel' : 'other', detail: '' }
     }
+    // 予定を書けたあとで AI の返事に失敗しても、リンクは出す
+    if (plan?.calendar) void offerCalendar(plan.calendar)
     if (my !== turn) return
     acting = working = false
     if (r.state === 'confirm') {
@@ -439,6 +482,7 @@ export function stage(me: string, onSignedOut: () => void) {
     if (!spoken) wakeAudio()
     if (!yes) return void work(() => agent!.answer(ask.id, false))
     const app = appOf(ask)
+    const plan = app ? null : agent.planOf(ask)
     // 署名と、鍵の要る中身は、この押した処理の中で Face ID を開く。
     // 声の「はい」のときは押した処理がないので、開けなければボタンを押してもらう
     const needsKey = (app === null || APPS[app].locked) && !isWarm()
@@ -456,7 +500,7 @@ export function stage(me: string, onSignedOut: () => void) {
     }
     if (my !== turn) return
     if (app) see.once(app)
-    void work(() => agent!.answer(ask.id, true), !app)
+    void work(() => agent!.answer(ask.id, true), !app, plan)
   }
 
   // ── 聞く ─────────────────────────────
@@ -616,6 +660,7 @@ export function stage(me: string, onSignedOut: () => void) {
     agent = null
     access = null
     asks = []
+    clearCalendar()
   }
   // 画面から離れたら、聞くのも話すのも止める
   const onHide = () => {

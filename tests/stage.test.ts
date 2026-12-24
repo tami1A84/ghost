@@ -194,3 +194,20 @@ it('エラーの言葉', () => {
   expect(errorText('http 0')).toContain('つながりません')
   expect(errorText('request_failed', 'HTTP 500')).toContain('うまく答えられません')
 })
+
+it('予定を足したあと、ファイルが取れたら「iPhoneのカレンダーに追加」を出す。取れないときは、そう出す', async () => {
+  const calendar = { title: '歯医者', path: '/ics/naddr1abc.ics?v=1' }
+  const ok = new Response('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n', { headers: { 'content-type': 'text/calendar; charset=utf-8' } })
+  const get = vi.fn().mockResolvedValueOnce(new Response('Not Found', { status: 404 })).mockResolvedValueOnce(ok)
+  vi.stubGlobal('fetch', get)
+  fake.plan = { calendar }
+  fake.results = [post(), { state: 'done', text: '予定に入れました。' }]
+  await tap($('.press'))
+  await tap(choice('投稿'))
+  expect($('.cal').textContent).toContain('準備ができませんでした')
+  expect($('.cal a')).toBeNull()
+  await tap(choice('もう一度'))
+  expect($('.cal a').getAttribute('href')).toBe(calendar.path)
+  expect($('.cal a').textContent).toBe('iPhoneのカレンダーに追加')
+  vi.unstubAllGlobals()
+})

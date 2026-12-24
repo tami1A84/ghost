@@ -397,7 +397,7 @@ button.row:active {
   overscroll-behavior: contain;
 }
 /* 選ぶものがないとき、短い知らせのときは、画面を押すと話せるように通す */
-.pick:not(:has(button)) {
+.pick:not(:has(button, a)) {
   pointer-events: none;
 }
 .pick p {
@@ -414,6 +414,15 @@ button.row:active {
   min-height: var(--hit-min);
   text-align: left;
   color: var(--label-secondary);
+}
+.pick a {
+  display: flex;
+  align-items: center;
+  min-height: var(--hit-min);
+}
+/* 次の確認が出ているあいだは、前の予定のリンクを出さない */
+.pick:has(.choices) .cal {
+  display: none;
 }
 .pick button:disabled {
   color: var(--label-tertiary);
