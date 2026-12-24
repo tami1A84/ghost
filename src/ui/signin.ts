@@ -4,7 +4,7 @@
 
 import { decode } from 'nostr-tools/nip19'
 import type { NostrKeyInfo } from 'nosskey-sdk'
-import { button, h, replaceChildren } from '../lib/dom'
+import { button, h, replaceChildren, saveFile } from '../lib/dom'
 import { shortNpub } from '../lib/format'
 import {
   deriveFromPasskey,
@@ -285,14 +285,7 @@ function backupStep(s: Sheet, info: NostrKeyInfo, onDone: Done) {
     const blob = new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' })
     const fileObj = new File([blob], name, { type: 'application/json' })
     try {
-      if (navigator.canShare?.({ files: [fileObj] })) {
-        await navigator.share({ files: [fileObj] })
-      } else {
-        const url = URL.createObjectURL(blob)
-        const a = h('a', { href: url, download: name })
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
+      await saveFile(fileObj)
       finish(s, onDone, finishImport(info))
     } catch {
       error.textContent = '保存できませんでした。もう一度お試しください。'
