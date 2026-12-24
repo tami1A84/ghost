@@ -138,15 +138,15 @@ export function openSettings(o: SettingsHooks): Sheet {
   return s
 }
 
-async function saveBackup(me: string) {
+function saveBackup(me: string) {
   const info = backupCurrent()
   if (!info) return errorSheet('保存できませんでした。もう一度お試しください。')
   const name = `ghost-backup-${shortNpub(me).replace('…', '-')}.json`
   const blob = new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' })
   const file = new File([blob], name, { type: 'application/json' })
   try {
-    return await saveFile(file)
-  } catch (e) {
-    if (!isUserCancel(e)) errorSheet('保存できませんでした。もう一度お試しください。')
+    saveFile(file)
+  } catch {
+    errorSheet('保存できませんでした。もう一度お試しください。')
   }
 }

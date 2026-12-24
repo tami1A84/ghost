@@ -279,13 +279,13 @@ function confirmDerive(s: Sheet, credentialId: string, onDone: Done) {
 function backupStep(s: Sheet, info: NostrKeyInfo, onDone: Done) {
   const error = h('p', { class: 'sheet-error', role: 'alert' })
   const save = button({ class: 'primary' }, 'バックアップを保存')
-  save.addEventListener('click', async () => {
+  save.addEventListener('click', () => {
     error.textContent = ''
     const name = `ghost-backup-${shortNpub(info.pubkey).replace('…', '-')}.json`
     const blob = new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' })
     const fileObj = new File([blob], name, { type: 'application/json' })
     try {
-      await saveFile(fileObj)
+      saveFile(fileObj)
       finish(s, onDone, finishImport(info))
     } catch {
       error.textContent = '保存できませんでした。もう一度お試しください。'
