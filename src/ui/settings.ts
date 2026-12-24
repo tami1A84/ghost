@@ -1,7 +1,7 @@
 // 設定のシート（pattern.settings）：AIのキー、AIに見せるもの、鍵のバックアップ、サインアウト。
 
 import { AiError, checkAccess, COMPANIES, companyOf, saveAccess, type Access } from '../lib/ai'
-import { button, h } from '../lib/dom'
+import { button, h, saveFile } from '../lib/dom'
 import { shortNpub } from '../lib/format'
 import { backupCurrent } from '../lib/keys'
 import type { See } from '../lib/see'
@@ -145,10 +145,7 @@ async function saveBackup(me: string) {
   const blob = new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' })
   const file = new File([blob], name, { type: 'application/json' })
   try {
-    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] })
-    const url = URL.createObjectURL(blob)
-    h('a', { href: url, download: name }).click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return await saveFile(file)
   } catch (e) {
     if (!isUserCancel(e)) errorSheet('保存できませんでした。もう一度お試しください。')
   }
