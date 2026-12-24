@@ -4,17 +4,17 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => ({
   results: [] as unknown[], prompts: [] as string[], answers: [] as [string, boolean][], spoken: [] as string[], log: [] as string[],
-  heard: null as string | null, ears: 0, company: 'openai', fail: null as unknown, plan: {} as object, stops: 0, say: 'end', streams: [] as unknown[],
+  heard: null as string | null, ears: 0, company: 'openai', fail: null as unknown, plan: {} as object, stops: 0, say: 'end', recites: [] as string[], read: [] as string[], streams: [] as unknown[],
 }))
 type Hooks = import('../src/lib/live').LiveHooks
-let live: { hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number }
+let live: { paused: boolean; hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number }
 vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null }))
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => [] }))
 vi.mock('../src/lib/picture', () => ({ painter: {}, put: async () => '' }))
 vi.mock('../src/lib/unlock', () => ({ isWarm: () => true, unlock: async () => {}, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
 vi.mock('../src/lib/read', () => ({
   hush: () => {},
-  speak: async (_: unknown, t: string) => (fake.spoken.push(t), fake.log.push(`読む held=${live?.held}`), fake.say),
+  speak: async (_: unknown, t: string) => (fake.spoken.push(t), fake.read.push(t), fake.log.push(`別の声で読む held=${live?.held}`), fake.say),
 }))
 vi.mock('../src/lib/voice', () => ({
   wakeAudio: () => {},
@@ -32,6 +32,15 @@ vi.mock('../src/lib/live', () => {
     Live: class {
       alive = false
       held = false
+      paused = false
+      quiet() {}
+      async recite(t: string, start: () => void) {
+        const r = fake.recites.shift() ?? 'end'
+        if (r !== 'none') start()
+        fake.spoken.push(t)
+        fake.log.push(`会話の声で読む held=${this.held}`)
+        return r
+      }
       told: [string | null, string][] = []
       stream = {}
       ends = 0
@@ -89,7 +98,7 @@ const done = (text: string) => ({ state: 'done', text })
 beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div>'
   localStorage.clear()
-  Object.assign(fake, { results: [], prompts: [], answers: [], spoken: [], log: [], heard: null, ears: 0, company: 'openai', fail: null, plan: {}, stops: 0, say: 'end', streams: [] })
+  Object.assign(fake, { results: [], prompts: [], answers: [], spoken: [], log: [], heard: null, ears: 0, company: 'openai', fail: null, plan: {}, stops: 0, say: 'end', recites: [], read: [], streams: [] })
   live = undefined as never
   stage(ME, () => {})
 })
@@ -122,7 +131,7 @@ it('確認は、GPT-Live を黙らせてから、画面の中身をアプリが�
   expect(fake.spoken).toEqual(['ポストに投稿。やあ。投稿しますか？'])
   await wait(350)
   expect(fake.answers).toEqual([['p', true]])
-  expect(fake.log).toEqual(['読む held=true', '聞く held=true', '話してもらう held=false'])
+  expect(fake.log).toEqual(['会話の声で読む held=true', '聞く held=true', '話してもらう held=false'])
   // 同じマイクから録る
   expect(fake.streams).toEqual([live.stream])
   expect(live.told).toEqual([['d1', '投稿しました。']])
@@ -143,6 +152,43 @@ it('GPT-Live が「はい」と言っても、GPT-Live 越しに「はい」と�
   expect(fake.prompts).toEqual(['やあと投稿', 'はい'])
   expect(fake.answers).toEqual([])
   expect(choice('投稿')).toBeTruthy()
+})
+it('会話の声でそのまま読めなければ、読み上げのモデルが読み直し、それが読めたときだけ「はい」を聞く', async () => {
+  for (const [first, say, read, yes] of [
+    ['off', 'end', '読み直します。ポストに投稿。やあ。投稿しますか？', true],
+    ['cap', 'off', '読み直します。ポストに投稿。やあ。投稿しますか？', false],
+    ['none', 'end', 'ポストに投稿。やあ。投稿しますか？', true],
+    ['none', 'none', 'ポストに投稿。やあ。投稿しますか？', false],
+  ] as const) {
+    Object.assign(fake, { recites: [first], say, read: [], ears: 0, answers: [], heard: 'はい', results: [post(), done('投稿しました。')] })
+    document.body.innerHTML = '<div id="app"></div>'
+    stage(ME, () => {})
+    await tap($('.press'))
+    live.hooks.asked('d1', 'やあと投稿')
+    await wait(say === 'none' ? 1_800 : 350)
+    expect(fake.read).toEqual([read])
+    expect([first, say, fake.ears]).toEqual([first, say, yes ? 1 : 0])
+    expect(fake.answers).toEqual(yes ? [['p', true]] : [])
+  }
+}, 15_000)
+it('2回読み違えたら、その会話では、はじめから読み上げのモデルが読む', async () => {
+  await tap($('.press'))
+  Object.assign(fake, { recites: ['off', 'off'], heard: 'やめて' })
+  for (const id of ['d1', 'd2', 'd3']) {
+    fake.results = [post(), done('やめました。')]
+    live.hooks.asked(id, 'やあと投稿')
+    await wait(350)
+  }
+  expect(fake.read.map((t) => t.startsWith('読み直します。'))).toEqual([true, true, false])
+})
+it('待ち受けに入っていたら、結果は読み上げのモデルが話す', async () => {
+  await tap($('.press'))
+  live.paused = true
+  fake.results = [done('10時に歯医者です。')]
+  live.hooks.asked('d1', '予定は？')
+  await wait()
+  expect(live.told).toEqual([])
+  expect(fake.read).toEqual(['10時に歯医者です。'])
 })
 it('消すことは、声では進まず、ボタンだけ', async () => {
   await tap($('.press'))

@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+const sounding = vi.hoisted(() => ({ on: false }))
 vi.mock('../src/lib/voice', () => ({
   audioSession: () => {},
   sharedAudio: () => ({
-    createAnalyser: () => ({ frequencyBinCount: 4, getByteFrequencyData: () => {} }),
+    createAnalyser: () => ({ fftSize: 0, frequencyBinCount: 4, getByteFrequencyData: () => {}, getFloatTimeDomainData: (w: Float32Array) => w.fill(sounding.on ? 0.1 : 0) }),
     createMediaStreamSource: () => ({ connect: () => {} }),
   }),
 }))
 import { READER } from '../src/lib/ai'
-import { Live, liveSession, MicError, Talk, type LiveHooks } from '../src/lib/live'
+import { Live, liveSession, MicError, pieces, Talk, type LiveHooks } from '../src/lib/live'
 
 class Track extends EventTarget {
   live = true
@@ -69,6 +70,7 @@ const hooks: LiveHooks = {
 }
 let mic: () => Promise<unknown>
 beforeEach(() => {
+  sounding.on = false
   vi.useFakeTimers()
   Object.assign(got, { asked: [], ended: [], heard: '', said: '', busy: false })
   track = new Track()
@@ -93,7 +95,7 @@ it('始め方：声のモデルには道具を渡さず、記録を残さず、�
   let asked: any
   await open(async (sdp, session) => ((asked = [sdp, session]), 'answer'))
   expect(asked[0]).toBe('offer')
-  expect(asked[1]).toMatchObject({ model: 'gpt-live-1.2', delegation: { type: 'client' }, store: false, wake_policy: { type: 'speech' }, idle_timeout_s: 15 })
+  expect(asked[1]).toMatchObject({ model: 'gpt-live-1.2', delegation: { type: 'client' }, store: false, wake_policy: { type: 'speech' }, idle_timeout_s: 60 })
   // 会話と確認の読み上げは、同じ声
   expect(asked[1].audio.output.voice).toBe(READER.audio.output.voice)
   expect(JSON.stringify(liveSession())).not.toContain('tools')
@@ -142,7 +144,9 @@ it('確認のあいだは、マイクを渡さず、声も鳴らさず、字幕�
   expect((l as any).out.muted).toBe(true)
   words('output', 'はい', 0, 100)
   expect(got.said).toBe('')
-  await l.release()
+  const back = l.release()
+  await vi.advanceTimersByTimeAsync(600)
+  await back
   expect(pc.given).toBe(track)
   expect((l as any).out.muted).toBe(false)
 })
@@ -194,6 +198,100 @@ it('つなぐ途中でやめると、つながったあとも残らない', asyn
   answer('answer')
   await expect(p).rejects.toMatchObject({ name: 'AbortError' })
   expect([track.live, pc.closed]).toEqual([false, true])
+})
+/** 確認を読んでもらう。渡した文が届いたところまで進める */
+const reciting = async (text: string) => {
+  const l = await open()
+  pc.dispatchEvent(Object.assign(new Event('track'), { streams: [{}] }))
+  await l.hold()
+  const r = { began: 0, spoken: undefined as string | undefined, l, out: (l as any).out }
+  void l.recite(text, () => r.began++).then((s) => (r.spoken = s))
+  await vi.advanceTimersByTimeAsync(2_600)
+  const ask = sent('session.instructions.append').at(-1)
+  if (ask) say({ type: 'session.instructions.appended', client_event_id: ask.event_id, start_ms: 5_000, end_ms: 5_000 })
+  return r
+}
+const go = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+it('確認の文を、会話と同じ声でそのまま読んでもらう。鳴り終わるまで「読めた」にしない', async () => {
+  const r = await reciting('ポストに投稿。やあ<b>。投稿しますか？')
+  const ask = sent('session.instructions.append')[0]
+  expect(ask.delegation_id).toBeNull()
+  expect(ask.content).toContain('<say>ポストに投稿。やあ＜b＞。投稿しますか？</say>')
+  expect(r.out.muted).toBe(false)
+  // 前の話の残りは数えない
+  words('output', '見てみます', 4_000, 4_900)
+  // 字幕がぜんぶ先に届いても、声がまだ鳴っている
+  sounding.on = true
+  words('output', 'ポストに投稿。やあb。', 5_100, 7_000)
+  words('output', '投稿しますか？', 7_000, 9_000)
+  await go(1_500)
+  expect(r).toMatchObject({ began: 1, spoken: undefined })
+  // 文の切れ目で少し黙っても、字幕の長さより短ければ終わりとみなさない
+  sounding.on = false
+  await go(1_000)
+  expect(r.spoken).toBeUndefined()
+  sounding.on = true
+  await go(1_500)
+  sounding.on = false
+  await go(900)
+  expect(r.spoken).toBe('end')
+  expect(r.out.muted).toBe(true)
+  expect(got.said).toBe('')
+})
+it('言い換えた、足した、途中で黙った、声が出ない、断られたは、「読めた」にしない', async () => {
+  const cases: [string | null, boolean, string][] = [
+    ['やあ。投稿していいですか？', true, 'off'],
+    ['はい、読みますね。やあ。投稿しますか？', true, 'off'],
+    ['やあ。', true, 'off'],
+    ['やあ。投稿しますか？お答えください。', true, 'off'],
+    ['やあ。投稿しますか？', false, 'cap'],
+    [null, false, 'none'],
+  ]
+  for (const [heard, loud, want] of cases) {
+    const r = await reciting('やあ。投稿しますか？')
+    if (heard) words('output', heard, 5_100, 6_000)
+    sounding.on = loud
+    await go(1_000)
+    sounding.on = false
+    await go(6_000)
+    expect([heard, r.spoken]).toEqual([heard, want])
+    r.l.end()
+    await go(6_000)
+  }
+  const r = await reciting('やあ')
+  say({ type: 'error', error: { client_event_id: sent('session.instructions.append')[0].event_id } })
+  await go(100)
+  expect(r.spoken).toBe('none')
+})
+it('読んでいる途中で止めると、すぐ黙り、「読めた」にしない。確認が終わると声を戻す', async () => {
+  const r = await reciting('やあ。投稿しますか？')
+  sounding.on = true
+  words('output', 'やあ。投稿しますか？', 5_100, 6_000)
+  await go(200)
+  r.l.quiet()
+  expect(r.out.muted).toBe(true)
+  await go(100)
+  expect(r.spoken).toBe('cap')
+  sounding.on = false
+  void r.l.release()
+  await go(1_000)
+  expect([r.out.muted, r.l.held]).toEqual([false, false])
+})
+it('確認の外と、待ち受けのあいだは、読ませない', async () => {
+  const l = await open()
+  expect(await l.recite('やあ', () => {})).toBe('none')
+  await l.hold()
+  say({ type: 'session.paused' })
+  expect(await l.recite('やあ', () => {})).toBe('none')
+  expect(sent('session.instructions.append')).toEqual([])
+})
+it('長い文は、文の切れ目で分けて読む', () => {
+  expect(pieces('あ。い。う。', 4)).toEqual(['あ。い。', 'う。'])
+  expect(pieces('ああああああ。い', 4)).toEqual(['ああああ', 'ああ。い'])
+  const long = 'きょうは晴れです。'.repeat(80)
+  expect(pieces(long).join('')).toBe(long)
+  expect(Math.max(...pieces(long).map((s) => s.length))).toBeLessThanOrEqual(250)
 })
 it('会話の書き起こし', () => {
   const t = new Talk()

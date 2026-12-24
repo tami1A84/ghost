@@ -10,7 +10,7 @@ import { button, h, replaceChildren } from '../lib/dom'
 import { Live, MicError, type LiveEnd } from '../lib/live'
 import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
-import { hush, speak, type Spoken } from '../lib/read'
+import { hush as hushReader, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
 import { keys, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
@@ -30,6 +30,7 @@ const SAY = {
   press: '画面のボタンで決めてください。',
   off: '違う読み方をしたかもしれません。画面を見て、ボタンで決めてください。',
   mute: '最後まで読み上げられませんでした。画面を見て、ボタンで決めてください。',
+  again: '読み直します。',
   yesNo: '「はい」か「やめて」で答えてください。',
   face: 'Face IDを開くので、画面のボタンを押してください。',
   choose: '写真を選んでください。',
@@ -91,6 +92,8 @@ export function stage(me: string, onSignedOut: () => void) {
   let live: Live | null = null
   /** いま引き受けている、GPT-Live から任されたこと */
   let liveId: string | null = null
+  /** GPT-Live が、確認をそのまま読めなかった回数。続くときは、はじめから読み上げのモデルに読ませる */
+  let misread = 0
   /** このキーでは GPT-Live を使えなかった。開き直すまで、1回ずつ聞く */
   let noLive = false
   /** Agent が働いている（GPT-Live が話しているあいだも続く） */
@@ -167,6 +170,10 @@ export function stage(me: string, onSignedOut: () => void) {
   const note = (message: string) => replaceChildren(pick, h('p', { class: 'small', role: 'status' }, message))
   /** GPT-Live と話しているところか（確認のあいだは、このアプリが話して聞く） */
   const talking = () => !!live?.alive && !live.held
+  function hush() {
+    hushReader()
+    live?.quiet()
+  }
   function showApp(id: AppId) {
     if (apps.querySelector(`[data-app="${id}"]`)) return
     apps.append(h('span', { 'data-app': id }, APPS[id].name, h('img', { src: `/apps/${APPS[id].icon}.webp`, alt: '', width: 44, height: 44 })))
@@ -250,7 +257,22 @@ export function stage(me: string, onSignedOut: () => void) {
         wave.say(c)
       }, ms)
     }
-    const spoken = await speak(access!, text, () => my === turn && reveal(120))
+    const start = () => my === turn && reveal(120)
+    let spoken: Spoken = 'none'
+    // 会話の途中の確認は、会話と同じ GPT-Live に読ませる。そのまま読めなければ、読み上げのモデルが読み直す
+    const byLive = !!live?.held && misread < 2
+    if (byLive) spoken = await live!.recite(text, start)
+    if (my === turn && spoken !== 'end') {
+      const again = spoken !== 'none'
+      if (byLive && again) misread++
+      if (again) {
+        clearInterval(timer)
+        timer = undefined
+        shown = 0
+        textAi.textContent = ''
+      }
+      spoken = await speak(access!, again ? SAY.again + text : text, start)
+    }
     if (my !== turn) return clearInterval(timer), null
     if (spoken === 'none') {
       reveal(46)
@@ -317,7 +339,7 @@ export function stage(me: string, onSignedOut: () => void) {
     const text = r.state === 'error' ? (r.kind === 'cancel' ? SAY.locked : errorText(r.kind, r.detail)) : plain(r.text) || SAY.empty
     await live?.release()
     if (my !== turn) return
-    if (byVoice && live?.alive) {
+    if (byVoice && live?.alive && !live.paused) {
       live.tell(liveId, text)
       liveId = null
       rest()
@@ -353,6 +375,7 @@ export function stage(me: string, onSignedOut: () => void) {
   async function converse() {
     const my = ++turn
     const a = access!
+    misread = 0
     replaceChildren(pick)
     replaceChildren(apps)
     textAi.textContent = ''

@@ -1,4 +1,4 @@
-// 決まった文を、AIの声で読む（flow.voice）。確認と、GPT-Live と話していないときの返事に使う。端末の読み上げは使わない。
+// 決まった文を、AIの声で読む（flow.voice）。GPT-Live と話していないときの返事と、GPT-Live が確認をそのまま読めなかったときの読み直しに使う。端末の読み上げは使わない。
 // 会話のモデルは言い換えることがあるので、読んだ文字を受け取り、頼んだ文と同じだったときだけ 'end' を返す。
 
 import { geminiSpeech, openReader, READER, type Access } from './ai'
