@@ -19,7 +19,7 @@ export const COMPANIES: Record<CompanyId, Company> = {
 const OPENAI = 'https://api.openai.com/v1'
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta'
 const TRANSCRIBE_MODEL = 'gpt-transcribe'
-/** 会話と読み上げで同じ声。GPT-Live と Realtime の両方にある声から選ぶ */
+/** 声の名前。GPT-Live と Realtime の両方にある声から選ぶ。名前が同じでも、モデルが違うと少し違って聞こえる */
 export const VOICE = 'marin'
 /** 決まった文を読むモデル。読み上げ専用のモデル（gpt-4o-mini-tts など）は 2027-01-06 に終わるので使わない */
 const READ_MODEL = 'gpt-realtime-2.1-mini'
