@@ -1,4 +1,5 @@
 {
+  "rewrites": [{ "source": "/ics/:file", "destination": "https://calendar.atwig.xyz/ics/:file" }],
   "headers": [
     {
       "source": "/(.*)",

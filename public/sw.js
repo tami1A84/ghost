@@ -1,6 +1,6 @@
 // 骨組み（HTML、CSS、JS、oi-kit、アイコン）をキャッシュする。
 // 骨組みを変えたら CACHE の番号を上げる。リレーとの通信（WebSocket）と、AIの会社との通信には触らない。
-const CACHE = 'ghost-shell-v3'
+const CACHE = 'ghost-shell-v4'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/welcome.webp']
 
 self.addEventListener('install', (e) => {
@@ -21,6 +21,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
+  // 予定のファイル（/ics/）は、画面の移動でもキャッシュしない（骨組みの '/' を上書きしない）
+  if (url.pathname.startsWith('/ics/')) return
   if (req.mode === 'navigate') {
     // HTML はネットワークを先に。届かなければ保存した骨組み。
     e.respondWith(
