@@ -139,6 +139,40 @@ describe('連絡先', () => {
   })
 })
 
+describe('ブロック', () => {
+  const list = async (tags: string[][], hidden: string[][], at = NOW - 9) =>
+    me.event(10000, hidden.length ? await me.signer.nip44Encrypt(me.pk, JSON.stringify(hidden)) : '', tags, at)
+  const inside = async () => JSON.parse(await me.signer.nip44Decrypt(me.pk, last().content))
+
+  it('自分だけに見える部分に入れる。公開の部分と、知らない項目は残す', async () => {
+    await w.io.publish([], await list([['p', yui.pk], ['t', 'x']], [['word', 'y']]))
+    w.sent.length = 0
+    const p = await acts.plan('block', { person: id(ken) })
+    expect(p.head).toContain('自分だけに見えます')
+    expect(p.body).not.toContain('人から')
+    expect(w.sent).toEqual([])
+    await p.run()
+    expect(last()).toMatchObject({ kind: 10000, tags: [['p', yui.pk], ['t', 'x']] })
+    expect(await inside()).toEqual([['word', 'y'], ['p', ken.pk]])
+    expect(await twig.blocked()).toEqual(new Set([yui.pk, ken.pk]))
+    await refuse('block', { person: id(ken) })
+  })
+  it('解除は、両方の部分から外す', async () => {
+    await w.io.publish([], await list([['p', ken.pk]], [['p', ken.pk]]))
+    await run('block', { person: id(ken), on: false })
+    expect(last()).toMatchObject({ kind: 10000, tags: [], content: '' })
+    await refuse('block', { person: id(ken), on: false })
+  })
+  it('一覧を読めない・開けないときは、書かない', async () => {
+    await w.io.publish([], me.event(10000, '壊れた中身', [], NOW - 9))
+    w.sent.length = 0
+    await refuse('block', { person: id(ken) })
+    w.offline()
+    await refuse('block', { person: id(ken) })
+    expect(w.sent).toEqual([])
+  })
+})
+
 describe('予定と招待状', () => {
   it('足す', async () => {
     const p = await acts.plan('save_event', { title: '歯医者', date: day, time: '9:30', place: '駅前' })

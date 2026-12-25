@@ -64,8 +64,25 @@ export function currentPubkey(): string | null {
   return keys.getCurrentKeyInfo()?.pubkey ?? null
 }
 
+/** 自分宛てに暗号化したものを開いているあいだの目印。Face ID は一度に1つしか出せないので、署名はその終わりを待つ。 */
+let opening: Promise<unknown> | null = null
+
+/** 自分宛てに暗号化したもの（ブロックの一覧）を開く。ほかのアプリの古い書き方（NIP-04）も読む。 */
+export async function openOwn(payload: string): Promise<string> {
+  const me = currentPubkey()
+  if (!me) throw new Error('no key')
+  const running = payload.includes('?iv=') ? keys.nip04Decrypt(me, payload) : keys.nip44Decrypt(me, payload)
+  const done = running.catch(() => {})
+  opening = done
+  void done.then(() => {
+    if (opening === done) opening = null
+  })
+  return running
+}
+
 /** 署名（Face IDで確認）。作者が自分の鍵と違えば受け取らない。 */
 export async function sign(template: EventTemplate): Promise<Event> {
+  if (opening) await opening
   const me = currentPubkey()
   if (!me) throw new Error('no key')
   const signed = (await keys.signEvent({ ...template, pubkey: me })) as Event

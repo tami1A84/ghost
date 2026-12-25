@@ -3,6 +3,7 @@
 
 import type { Event, EventTemplate, Filter } from 'nostr-tools'
 import { albumKeys, openForAlbum, unwrapInvite, type AlbumKeys, type Invite } from './album'
+import { BLOCKS_KIND, BlockBook } from './blocks'
 import { addDays, dateWithWeekday, dayStart, hm, parseKey, todayKey } from './dates'
 import { AGGREGATORS, FALLBACK, loadPersonFeed, newestOf, profileOf, relayList } from './feed'
 import { cleanBody, displayName, oneLine, relayUrl, shortNpub, type ProfileLike } from './format'
@@ -59,6 +60,10 @@ export interface Io {
   reachable(relay: string): Promise<boolean>
   sign(t: EventTemplate): Promise<Event>
   signer: Signer
+  /** 自分宛てに暗号化したもの（ブロックの一覧）を開く */
+  openOwn(payload: string): Promise<string>
+  /** いま、Face ID を出さずに鍵を使えるか */
+  warm(): boolean
   now(): number
 }
 
@@ -106,11 +111,16 @@ export class Twig {
   private mine = new Map<string, Event>()
   private sets: EmojiSet[] = []
   private meta: Promise<void> | null = null
+  /** ブロックした人（@twig のアプリで共通の一覧） */
+  readonly blocks: BlockBook
 
   constructor(
     readonly me: string,
     readonly io: Io,
-  ) {}
+  ) {
+    this.blocks = new BlockBook('ghost', (payload) => io.openOwn(payload), () => {}, false)
+    this.blocks.start(me)
+  }
 
   /** 自分のリレー、フォロー、受信用のリレー。最初に一度だけ読む。取れなければ次にまた読む。 */
   async ready(): Promise<void> {
@@ -222,6 +232,7 @@ export class Twig {
     switch (app) {
       case 'contacts':
         if (view === 'lists') return this.lists()
+        if (view === 'blocked') return this.blockedPeople()
         if (view === 'card') return this.card(args.person ? this.personOf(args.person) : this.me)
         return this.contacts(typeof args.name === 'string' ? args.name : '')
       case 'messages':
@@ -232,7 +243,7 @@ export class Twig {
         if (view === 'saved') return this.saved()
         if (view === 'thread') return this.thread(args.id)
         if (args.person) return this.posts([this.personOf(args.person)], 30)
-        return this.posts(this.follows.slice(0, 500), 2)
+        return this.posts(this.follows.slice(0, 500), 2, true)
       case 'calendar':
         return this.calendar(args.from, args.to)
       case 'invitations':
@@ -246,11 +257,37 @@ export class Twig {
     }
   }
 
+  // ── ブロックした人 ────────────────────────
+
+  /**
+   * ブロックした人。暗号化した部分は、鍵が開いているあいだだけ開く（ここからは Face ID を出さない）。
+   * まだ開いていない新しい版があるときは、前に開いた人と、公開の人。
+   */
+  async blocked(): Promise<Set<string>> {
+    await this.ready()
+    const got = await this.get(this.write, { kinds: [BLOCKS_KIND], authors: [this.me] })
+    this.keep(newestOf(got, this.me, BLOCKS_KIND))
+    this.blocks.take(got)
+    if (this.blocks.locked && this.io.warm()) await this.blocks.open().catch(() => {})
+    return this.blocks.people
+  }
+
+  private async blockedPeople() {
+    const people = [...(await this.blocked())]
+    await this.loadNames(people.slice(0, 40))
+    return {
+      total: people.length,
+      people: people.slice(0, 40).map((pk) => this.person(pk)),
+      ...(this.blocks.locked ? { note: '新しい一覧をまだ開けていないので、足りない人がいるかもしれない' } : {}),
+    }
+  }
+
   private async contacts(name: string) {
-    await this.loadNames(this.follows)
+    const [blocked] = await Promise.all([this.blocked(), this.loadNames(this.follows)])
     const norm = (s: string) => s.normalize('NFKC').toLowerCase()
     const q = norm(name.trim().replace(/(さん|ちゃん|くん|様)$/, ''))
     const hit = this.follows.filter((pk) => {
+      if (blocked.has(pk)) return false
       if (!q) return true
       const p = this.profiles.get(pk)
       return [this.nameOf(pk), p?.name ?? '', p?.display_name ?? ''].some((w) => norm(w).includes(q))
@@ -268,6 +305,8 @@ export class Twig {
     }
     // 中身のあるものは暗号化された「自分だけ」のリスト。連絡先と同じく、出さない・変えない
     const lists = [...best.values()].filter((e) => !e.content.trim() && dTag(e) && !gone(got, e)).map(peopleList).slice(0, 30)
+    const blocked = await this.blocked()
+    for (const l of lists) l.people = l.people.filter((p) => !blocked.has(p))
     await this.loadNames(lists.flatMap((l) => l.people.slice(0, 40)))
     return lists.map((l) => ({
       id: this.tag({ kind: 'list', list: l }, l.d),
@@ -314,7 +353,11 @@ export class Twig {
       const r = this.opened.get(w.id)
       if (r && (r.kind === KIND_CHAT || r.kind === 15) && peerOf(r, this.me)) talk.set(r.id, r)
     }
-    const list = [...talk.values()].sort((a, b) => b.created_at - a.created_at).slice(0, 30)
+    const blocked = await this.blocked()
+    const list = [...talk.values()]
+      .filter((r) => !blocked.has(peerOf(r, this.me)!))
+      .sort((a, b) => b.created_at - a.created_at)
+      .slice(0, 30)
     await this.loadNames(list.map((r) => peerOf(r, this.me)!))
     return list.map((r) => {
       const peer = peerOf(r, this.me)!
@@ -331,21 +374,16 @@ export class Twig {
 
   // ── ポスト ─────────────────────────────
 
-  private async muted(): Promise<Set<string>> {
-    const got = await this.get(this.write, { kinds: [10000], authors: [this.me] })
-    this.keep(newestOf(got, this.me, 10000))
-    return new Set((this.kept(10000)?.tags ?? []).filter((t) => t[0] === 'p').map((t) => t[1]!))
-  }
-
-  private async posts(authors: string[], days: number) {
+  /** hide：ブロックした人の投稿を外す（その人を選んで見るときは、外さない） */
+  private async posts(authors: string[], days: number, hide = false) {
     if (!authors.length) return []
     const relays = authors[0] === this.me ? this.write : uniq([...this.read, ...this.write])
-    const [got, muted] = await Promise.all([
+    const [got, blocked] = await Promise.all([
       this.get(relays, { kinds: [1], authors, since: this.io.now() - days * DAY, limit: 60 }),
-      this.muted(),
+      this.blocked(),
     ])
     const from = new Set(authors)
-    const list = got.filter((e) => from.has(e.pubkey) && (authors.length === 1 || !muted.has(e.pubkey))).sort(byNew).slice(0, 30)
+    const list = got.filter((e) => from.has(e.pubkey) && !(hide && blocked.has(e.pubkey))).sort(byNew).slice(0, 30)
     return this.postLines(list)
   }
 
@@ -363,11 +401,11 @@ export class Twig {
   }
 
   private async toMe() {
-    const [got, muted] = await Promise.all([
+    const [got, blocked] = await Promise.all([
       this.get(this.read, { kinds: [1, 7], '#p': [this.me], since: this.io.now() - 4 * DAY, limit: 100 }),
-      this.muted(),
+      this.blocked(),
     ])
-    const list = got.filter((e) => e.pubkey !== this.me && !muted.has(e.pubkey)).sort(byNew)
+    const list = got.filter((e) => e.pubkey !== this.me && !blocked.has(e.pubkey)).sort(byNew)
     const notes = await this.postLines(list.filter((e) => e.kind === 1).slice(0, 20))
     const reactions = list.filter((e) => e.kind === 7).slice(0, 20)
     await this.loadNames(reactions.map((e) => e.pubkey))
@@ -393,8 +431,8 @@ export class Twig {
   private async thread(id: unknown) {
     const { event } = this.thing(id, 'post')
     const got = await this.get(uniq([...this.read, ...this.write]), { kinds: [1], '#e': [event.id], limit: 60 })
-    const muted = await this.muted()
-    const replies = got.filter((e) => e.tags.some((t) => t[0] === 'e' && t[1] === event.id) && !muted.has(e.pubkey))
+    const blocked = await this.blocked()
+    const replies = got.filter((e) => e.tags.some((t) => t[0] === 'e' && t[1] === event.id) && !blocked.has(e.pubkey))
     await this.loadNames([event.pubkey])
     return { post: this.postLine(event, 2000), replies: await this.postLines(replies.sort((a, b) => a.created_at - b.created_at).slice(0, 30)) }
   }
@@ -434,13 +472,16 @@ export class Twig {
   private async invitations() {
     const got = await this.get(uniq([...this.read, ...this.write]), { kinds: EVENT_KINDS, '#p': [this.me], limit: 200 })
     const authors = uniq(got.map((e) => e.pubkey))
-    const [mine, dels] = await Promise.all([
+    const [mine, dels, blocked] = await Promise.all([
       this.get(uniq([...this.write, ...this.read]), { kinds: [RSVP], authors: [this.me], limit: 500 }),
       authors.length ? this.get(this.read, { kinds: [5], authors, limit: 500 }) : [],
+      this.blocked(),
     ])
     const answers = latestRsvps(mine, this.me)
     const list = collected(got, dels)
       .filter((e) => e.pubkey !== this.me && e.participants.some((p) => p.pubkey === this.me) && endsAt(e) > this.io.now())
+      // ブロックした人の招待状は、参加・未定と答えたものだけ（招待状のアプリと同じ）
+      .filter((e) => !blocked.has(e.pubkey) || ['accepted', 'tentative'].includes(answers.get(e.coord)?.status ?? ''))
       .sort((x, y) => endsAt(x) - endsAt(y))
       .slice(0, 20)
     await this.loadNames(list.flatMap((e) => [e.pubkey, ...e.participants.map((p) => p.pubkey)]))
@@ -489,10 +530,11 @@ export class Twig {
     }
     const wraps = await this.get(this.inbox.length ? this.inbox : [FALLBACK], { kinds: [KIND_WRAP], '#p': [this.me], '#k': [String(KIND_APP)], limit: 30 })
     const joined = new Set(albums.map((x) => x.a.keys.pk))
+    const blocked = await this.blocked()
     const invites = new Map<string, Invite>()
     for (const w of wraps.filter(isAlbumWrap)) {
       const i = await unwrapInvite(this.io.signer, w, this.me)
-      if (i && !joined.has(i.album) && i.owner !== this.me) invites.set(i.album, i)
+      if (i && !joined.has(i.album) && i.owner !== this.me && !blocked.has(i.owner)) invites.set(i.album, i)
     }
     await this.loadNames([...albums.flatMap(({ a }) => [a.owner, ...a.def.members]), ...[...invites.values()].map((i) => i.owner)])
     return {
@@ -502,7 +544,7 @@ export class Twig {
         name: oneLine(a.def.name, 80),
         count,
         mine: a.owner === this.me,
-        people: uniq([a.owner, ...a.def.members]).filter((p) => p !== this.me).slice(0, 20).map((p) => this.person(p)),
+        people: uniq([a.owner, ...a.def.members]).filter((p) => p !== this.me && (a.owner === this.me || !blocked.has(p))).slice(0, 20).map((p) => this.person(p)),
       })),
       invites: [...invites.values()].map((i) => ({ id: this.tag({ kind: 'albumInvite', invite: i }, i.album), album: oneLine(i.name, 80), from: this.person(i.owner) })),
       note: '写真そのものは見られません',

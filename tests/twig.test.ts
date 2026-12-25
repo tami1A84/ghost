@@ -61,6 +61,21 @@ describe('見る', () => {
     const relays = (await twig.look('relays')) as { relay: string; state: string }[]
     expect(relays.find((r) => r.relay.includes('down'))?.state).toBe('つながらない')
   })
+  it('ブロックした人の、投稿・メッセージ・招待状は渡さない。ブロックした人の一覧は、たずねたときだけ', async () => {
+    await w.io.publish([], me.event(10000, await me.signer.nip44Encrypt(me.pk, JSON.stringify([['p', yui.pk]]))))
+    w.sent.length = 0
+    expect(await twig.look('posts')).toEqual([])
+    expect(await twig.look('invitations')).toEqual([])
+    expect(await twig.look('contacts')).toEqual({ total: 0, people: [] })
+    expect(((await twig.look('messages')) as { text: string }[]).map((m) => m.text)).toEqual(['こんにちは'])
+    expect(await twig.look('contacts', { view: 'blocked' })).toEqual({ total: 1, people: [{ name: 'ユイ', id: shortNpub(yui.pk) }] })
+    expect(w.sent).toEqual([])
+  })
+  it('鍵が開いていないあいだは、ブロックの一覧のために開かない', async () => {
+    w.cool()
+    await w.io.publish([], me.event(10000, await me.signer.nip44Encrypt(me.pk, JSON.stringify([['p', yui.pk]]))))
+    expect(await twig.look('contacts', { view: 'blocked' })).toMatchObject({ total: 0, note: '新しい一覧をまだ開けていないので、足りない人がいるかもしれない' })
+  })
   it('見るだけでは何も送らない', async () => {
     for (const app of ['contacts', 'messages', 'posts', 'calendar', 'invitations', 'photos', 'emoji', 'relays'] as const) await twig.look(app)
     expect(w.sent).toEqual([])

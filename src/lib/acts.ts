@@ -5,6 +5,7 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import { naddrEncode, npubEncode } from 'nostr-tools/nip19'
 import { newAlbum, sealForAlbum, wrapInvite } from './album'
+import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks'
 import { addDays, dateWithWeekday, fromLocalInput, hm, localTimeZone, parseKey, todayKey } from './dates'
 import { AGGREGATORS, FALLBACK, newestOf, relayList } from './feed'
 import { cleanBody, httpsOnly, oneLine, relayUrl } from './format'
@@ -72,8 +73,8 @@ export class Acts {
         return this.remove(a)
       case 'follow':
         return this.follow(a)
-      case 'mute':
-        return this.mute(a)
+      case 'block':
+        return this.block(a)
       case 'change_list':
         return this.changeList(a)
       case 'edit_card':
@@ -310,19 +311,38 @@ export class Acts {
     })
   }
 
-  private mute(a: Args): Promise<Plan> {
+  /** ブロックする・解除する。一覧は @twig のアプリで共通で、足す人は暗号化する部分に入れる。 */
+  private async block(a: Args): Promise<Plan> {
     const pk = this.tw.personOf(a.person)
-    if (pk === this.tw.me) throw new Refused('自分は、ミュートできません。')
+    if (pk === this.tw.me) throw new Refused('自分は、ブロックできません。')
     const on = a.on !== false
-    return this.oneTag({
-      kind: 10000,
-      tag: 'p',
-      value: pk,
-      on,
-      head: on ? 'ポストでミュートする。ミュートの一覧は公開されます。' : 'ミュートをやめる。',
+    const same = on ? 'もうブロックしています。' : 'ブロックしていません。'
+    const now = await this.tw.blocked()
+    // 開けていない新しい版があるときは、ここでは決めつけない（実行の直前に開いて確かめる）
+    if (now.has(pk) === on && !this.tw.blocks.locked) throw new Refused(same)
+    return {
+      head: on ? 'ブロックする。@twigのどのアプリでも隠れます。一覧は自分だけに見えます。' : 'ブロックを解除する。',
       body: this.tw.called(pk),
-      unit: '人',
-    })
+      yes: on ? 'ブロック' : '解除',
+      ask: on ? 'ブロックしますか？' : '解除しますか？',
+      done: on ? 'ブロックしました。' : 'ブロックを解除しました。',
+      run: async () => {
+        const prev = await this.tw.latest(BLOCKS_KIND)
+        // 前に見た版より古いものしか返らなければ、書くと中身が消えるので書かない
+        if ((prev?.created_at ?? 0) < this.tw.blocks.list.at) throw new Refused('リレーから今の一覧を読めなかったので、何も変えませんでした。')
+        let priv: string[][] = []
+        try {
+          if (prev?.content.trim()) priv = parsePrivate(await this.tw.io.openOwn(prev.content))
+        } catch {
+          throw new Refused('いまのブロックの一覧を開けなかったので、何も変えませんでした。')
+        }
+        const draft = changeBlocks(prev, priv, on ? { add: [pk] } : { remove: [pk] }, this.now())
+        if (!draft) throw new Refused(same)
+        const { plain, ...t } = draft
+        const e = await this.send({ ...t, content: plain ? await this.tw.io.signer.nip44Encrypt(this.tw.me, plain) : '' })
+        this.tw.blocks.wrote(e, plain)
+      },
+    }
   }
 
   /** 一覧のタグを1つだけ足す・外す。ほかのタグと中身は、そのまま残す。 */
@@ -344,7 +364,7 @@ export class Acts {
       yes: o.on ? '入れる' : '外す',
       ask: o.on ? '入れますか？' : '外しますか？',
       done: o.on ? '入れました。' : '外しました。',
-      danger: !o.on && o.kind !== 10000,
+      danger: !o.on,
       run: async () => void (await this.send(change(await this.tw.latest(o.kind)).t)),
     }
   }
