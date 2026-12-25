@@ -72,6 +72,13 @@ export class Refused extends Error {}
 
 export const uniq = <T,>(xs: T[]) => [...new Set(xs)]
 const DAY = 86_400
+
+/** 検索リレーに送る言葉。改行などを空白にして、40字まで。 */
+export function searchWords(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return [...raw.replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, 40).join('').trim()
+}
+const fold = (s: string) => s.normalize('NFKC').toLowerCase()
 export const STATUS: Record<string, RsvpStatus> = { 参加: 'accepted', 未定: 'tentative', 不参加: 'declined' }
 export const ANSWER: Record<RsvpStatus, string> = { accepted: '参加', tentative: '未定', declined: '不参加' }
 
@@ -242,6 +249,7 @@ export class Twig {
         if (view === 'to_me') return this.toMe()
         if (view === 'saved') return this.saved()
         if (view === 'thread') return this.thread(args.id)
+        if (view === 'search') return this.search(args.query)
         if (args.person) return this.posts([this.personOf(args.person)], 30)
         return this.posts(this.follows.slice(0, 500), 2, true)
       case 'calendar':
@@ -385,6 +393,39 @@ export class Twig {
     const from = new Set(authors)
     const list = got.filter((e) => from.has(e.pubkey) && !(hide && blocked.has(e.pubkey))).sort(byNew).slice(0, 30)
     return this.postLines(list)
+  }
+
+  /**
+   * 登録した検索リレー（kind:10007、NIP-50）で、言葉を探す。探す言葉は、そのリレーに送る。
+   * 登録がなければ、ほかのリレーには聞かない。
+   */
+  private async search(raw: unknown) {
+    const query = searchWords(raw)
+    if (!query) throw new Refused('探す言葉がありません。')
+    const relays = (await this.searchRelays()).slice(0, 5)
+    if (!relays.length) return { posts: [], note: '検索リレーが登録されていないので、探せない。リレーのアプリで登録できる' }
+    const [{ events, reached }, blocked] = await Promise.all([this.io.ask(relays, { kinds: [1], search: query, limit: 60 }), this.blocked()])
+    if (!reached && !events.length) throw new Refused('検索リレーから返事がありませんでした。')
+    // 検索に対応していないリレーは、関係のない投稿を返すことがある。言葉の入っているものだけにする
+    const words = fold(query).split(' ')
+    const byAuthor = new Map<string, number>()
+    const list = events
+      .filter((e) => e.kind === 1 && isValidEvent(e) && !blocked.has(e.pubkey) && words.some((w) => fold(e.content).includes(w)))
+      .sort(byNew)
+      // 1人の連投で埋まらないように、1人3件まで
+      .filter((e) => {
+        const n = (byAuthor.get(e.pubkey) ?? 0) + 1
+        byAuthor.set(e.pubkey, n)
+        return n <= 3
+      })
+      .slice(0, 30)
+    return { query, posts: await this.postLines(list), ...(list.length ? {} : { note: '見つからなかった' }) }
+  }
+
+  private async searchRelays(): Promise<string[]> {
+    const got = await this.get(uniq([...this.write, ...AGGREGATORS]), { kinds: [10007], authors: [this.me] })
+    this.keep(newestOf(got, this.me, 10007))
+    return parseList(10007, this.kept(10007)).map((e) => e.url)
   }
 
   private async postLines(list: Event[]) {
@@ -609,9 +650,7 @@ export class Twig {
   }
 
   private async relays() {
-    const got = await this.get(uniq([...this.write, ...AGGREGATORS]), { kinds: [10007], authors: [this.me] })
-    this.keep(newestOf(got, this.me, 10007))
-    const search = parseList(10007, this.kept(10007)).map((e) => e.url)
+    const search = await this.searchRelays()
     const all = uniq([...this.read, ...this.write, ...this.inbox, ...search])
     const main = parseList(10002, this.kept(10002))
     const ok = await Promise.all(all.map((r) => this.io.reachable(r)))
