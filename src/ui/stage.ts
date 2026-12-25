@@ -12,7 +12,7 @@ import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
 import { hush as hushReader, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
-import { keys, sign, signOut } from '../lib/keys'
+import { keys, openOwn, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
 import { APPS, Twig, type AppId } from '../lib/twig'
 import { isWarm, unlock } from '../lib/unlock'
@@ -122,6 +122,8 @@ export function stage(me: string, onSignedOut: () => void) {
     },
     sign,
     signer: keys as never,
+    openOwn: (payload) => openOwn(payload),
+    warm: isWarm,
     now: () => Math.floor(Date.now() / 1000),
   })
 
@@ -557,6 +559,8 @@ export function stage(me: string, onSignedOut: () => void) {
     access = a
     asks = []
     agent = new Agent(a, twig, acts, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: showApp })
+    // 鍵を開いたついでに、ブロックの一覧も開いておく（あとで Face ID を求めないため）
+    void twig.blocked().catch(() => {})
   }
 
   async function talk() {
@@ -666,6 +670,7 @@ export function stage(me: string, onSignedOut: () => void) {
         leave()
         forgetAccess(me)
         See.forget(me)
+        twig.blocks.forget(me)
         signOut()
         onSignedOut()
       },

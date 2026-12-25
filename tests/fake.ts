@@ -26,6 +26,7 @@ export function world(me: Person, events: Event[]) {
   const sent: { relays: string[]; event: Event }[] = []
   let ok = true
   let up = true
+  let warm = true
   const io: Io = {
     query: async (_: string[], f: Filter) => events.filter((e) => matchFilter(f, e)).slice(0, f.limit),
     ask: async (relays, f) => ({ events: up ? events.filter((e) => matchFilter(f, e)) : [], reached: up ? relays.length : 0, asked: relays.length }),
@@ -37,9 +38,11 @@ export function world(me: Person, events: Event[]) {
     reachable: async (r) => !r.includes('down'),
     sign: async (t) => finalizeEvent(t, me.sk),
     signer: me.signer,
+    openOwn: (t) => me.signer.nip44Decrypt(me.pk, t),
+    warm: () => warm,
     now: () => NOW,
   }
-  return { io, sent, fail: () => (ok = false), offline: () => (up = false) }
+  return { io, sent, fail: () => (ok = false), offline: () => (up = false), cool: () => (warm = false) }
 }
 
 /** 絵を描くところと、画像の置き場所のにせもの。 */
