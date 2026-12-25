@@ -75,6 +75,17 @@ describe.each<CompanyId>(['openai', 'gemini'])('%s', (company) => {
     expect(new Set(urls.map((u) => new URL(u).host)).size).toBe(1)
   })
 
+  it('非公開の中身を見せたあとの検索は、言葉を確かめてから', async () => {
+    const search = { app: 'posts', view: 'search', query: 'おはよう' }
+    expect(await agent.gate('look', search)).toBe('allow')
+    seen.add('contacts')
+    replies = [{ calls: [['look', { app: 'contacts' }]] }, { text: 'ユイさんがいます。' }]
+    await agent.prompt('友だちは？')
+    expect(await agent.gate('look', search)).toBe('ask')
+    agent.clear()
+    expect(await agent.gate('look', search)).toBe('allow')
+  })
+
   it('見せていないアプリは、押すまで読まず、AIにも渡らない。やめると渡らないまま', async () => {
     replies = [{ calls: [['look', { app: 'contacts' }]] }, { text: 'わかりました。' }]
     const r = await agent.prompt('友だちは？')

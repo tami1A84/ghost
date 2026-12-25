@@ -14,7 +14,7 @@ import { hush as hushReader, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
 import { keys, openOwn, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
-import { APPS, Twig, type AppId } from '../lib/twig'
+import { APPS, searchWords, Twig, type AppId } from '../lib/twig'
 import { isWarm, unlock } from '../lib/unlock'
 import { listen, wakeAudio, type Listening } from '../lib/voice'
 import { confirmSheet, homeScreenNotice, isUserCancel } from './common'
@@ -188,6 +188,7 @@ export function stage(me: string, onSignedOut: () => void) {
   }
 
   const appOf = (ask: Ask) => (ask.name === 'look' ? (ask.args.app as AppId) : null)
+  const queryOf = (ask: Ask) => (ask.args.app === 'posts' && ask.args.view === 'search' ? searchWords(ask.args.query) : '')
 
   /** 確認。1つずつ出す。note は、ボタンの上に足す1文。 */
   function showAsk(note?: string) {
@@ -199,9 +200,9 @@ export function stage(me: string, onSignedOut: () => void) {
     if (app) {
       return replaceChildren(
         pick,
-        h('p', {}, seeText(app)),
+        h('p', {}, seeText(app, queryOf(ask))),
         small,
-        h('div', { class: 'choices' }, button({ class: 'main', onclick: () => void decide(true) }, see.can(app) ? '開く' : '見せる'), no),
+        h('div', { class: 'choices' }, button({ class: 'main', onclick: () => void decide(true) }, !see.can(app) ? '見せる' : queryOf(ask) ? '探す' : '開く'), no),
       )
     }
     const plan = agent.planOf(ask)
@@ -218,8 +219,11 @@ export function stage(me: string, onSignedOut: () => void) {
       h('div', { class: 'choices' }, yes, no),
     )
   }
-  const seeText = (app: AppId) =>
-    see.can(app) ? `${APPS[app].name}を開きますか？` : `${APPS[app].name}を${COMPANIES[access!.company].name}に見せますか？`
+  const seeText = (app: AppId, query: string) => {
+    const show = `${APPS[app].name}を${COMPANIES[access!.company].name}に見せますか？`
+    if (query) return see.can(app) ? `「${query}」を検索リレーで探しますか？` : `「${query}」を検索リレーで探して、${show}`
+    return see.can(app) ? `${APPS[app].name}を開きますか？` : show
+  }
 
   /** 写真を1枚選ぶ。選ぶまで、進むボタンは押せない。 */
   function photoPicker(plan: Plan, image: HTMLImageElement, yes: HTMLButtonElement) {
@@ -302,7 +306,7 @@ export function stage(me: string, onSignedOut: () => void) {
     const app = appOf(ask)
     const plan = app ? null : agent.planOf(ask)
     if (!app && !plan) return
-    const spoken = await say(lead || (app ? seeText(app) : readout(plan!)))
+    const spoken = await say(lead || (app ? seeText(app, queryOf(ask)) : readout(plan!)))
     if (!plan || !spoken || asks[0] !== ask) return
     // 頼んだとおりに最後まで読めたと分かるときだけ、声の「はい」を受け付ける
     if (spoken !== 'end') return showAsk(spoken === 'off' ? SAY.off : SAY.mute)
@@ -558,7 +562,11 @@ export function stage(me: string, onSignedOut: () => void) {
     noLive = false
     access = a
     asks = []
-    agent = new Agent(a, twig, acts, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: showApp })
+    agent = new Agent(a, twig, acts, { open: (app) => see.can(app) && (!APPS[app].locked || isWarm()), looking: (app, query) => {
+      showApp(app)
+      // 黙って送らない。探す言葉を画面に出す
+      if (query) note(`検索リレーで探した言葉：「${query}」`)
+    } })
     // 鍵を開いたついでに、ブロックの一覧も開いておく（あとで Face ID を求めないため）
     void twig.blocked().catch(() => {})
   }

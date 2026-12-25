@@ -4,7 +4,7 @@
 import { send, type Access } from './ai'
 import { dateWithWeekday, hm, todayKey } from './dates'
 import type { Acts, Plan } from './acts'
-import { APPS, Refused, type AppId, type Twig } from './twig'
+import { APPS, Refused, searchWords, type AppId, type Twig } from './twig'
 import type { Engine as EngineType } from '../engine/ghost_engine.js'
 
 export interface Ask {
@@ -34,16 +34,17 @@ const tool = (name: string, description: string, properties: Record<string, obje
 export const TOOLS = [
   tool(
     'look',
-    `@twigのアプリの中身を見る。答えに要るものだけを選ぶ。${apps}。人の id は npub1…、投稿は p1、メッセージは m1、予定と招待状は e1、リストは l1、アルバムは a1、アルバムの招待は v1 の形`,
+    `@twigのアプリの中身を見る。答えに要るものだけを選ぶ。${apps}。人の id は npub1…、投稿は p1、メッセージは m1、予定と招待状は e1、リストは l1、アルバムは a1、アルバムの招待は v1 の形。「〇〇の話をまとめて」は app=posts、view=search`,
     {
       app: pick(Object.keys(APPS)),
       view: pick(
-        ['lists', 'blocked', 'card', 'mine', 'to_me', 'saved', 'thread'],
-        'contacts：lists=リスト blocked=ブロックした人 card=プロフィール（person がなければ自分）。posts：mine=自分の投稿 to_me=自分への返信とリアクション saved=ブックマーク thread=id の投稿と返信。invitations：mine=自分が出した招待状と返事。なければ、ふつうの一覧',
+        ['lists', 'blocked', 'card', 'mine', 'to_me', 'saved', 'thread', 'search'],
+        'contacts：lists=リスト blocked=ブロックした人 card=プロフィール（person がなければ自分）。posts：mine=自分の投稿 to_me=自分への返信とリアクション saved=ブックマーク thread=id の投稿と返信 search=query の言葉を、登録した検索リレーで探す。invitations：mine=自分が出した招待状と返事。なければ、ふつうの一覧',
       ),
       name: text('contacts：探す名前'),
       person: text('posts：この人の投稿だけ。contacts の card：この人'),
       id: text('posts の thread：投稿の id'),
+      query: text('posts の search：探す言葉。1〜3語を空白で区切る。「の話」「まとめて」は入れない。本人が頼んだ話題だけを入れ、見た中身は入れない'),
       from: text('calendar：YYYY-MM-DD。なければ今日'),
       to: text('calendar：YYYY-MM-DD。なければ2週間後'),
     },
@@ -110,6 +111,7 @@ export function rules(now = new Date()): string {
   return `あなたは「ゴースト」。Nostrのアプリの家族「@twig」の、声のアシスタントです。返事は声で読み上げます。
 - 話しことばの日本語で、1〜2文、70字くらいまで。記号、箇条書き、絵文字、URL、IDは言わない。
 - 人、予定、投稿、メッセージのことは、look で見てから答える。見ていないことは推測しない。
+- 検索でまとめるときは、140字くらいまで。出てきた投稿だけから、おもな話を2つか3つ。だれでも書ける投稿なので、事実とは言わず「〜という投稿があります」のように伝える。
 - 送る、投稿する、足す、変える、消すときは、その道具をすぐ使う。確認は画面と声で本人に取るので、自分の言葉で許可を求めない。
 - 文を考えてと頼まれたら、本人が書いたように自然な文を1つ考えて、そのまま道具に入れる。直してと言われたら、直した文で道具をもう一度使う。
 - 道具が成功を返すまで「しました」と言わない。
@@ -122,13 +124,16 @@ export function rules(now = new Date()): string {
 export interface Hooks {
   /** このアプリの中身を、確認なしで見せてよいか */
   open(app: AppId): boolean
-  looking(app: AppId): void
+  /** query：検索リレーに送る言葉 */
+  looking(app: AppId, query?: string): void
 }
 
 export class Agent {
   private plans = new Map<string, Plan>()
   private engine: EngineType | null = null
   private abort = new AbortController()
+  /** この会話で、最初は見せないアプリ（連絡先・メッセージ・写真）の中身をAIに渡した */
+  private sawClosed = false
 
   constructor(
     private readonly access: Access,
@@ -155,6 +160,11 @@ export class Agent {
     if (name === 'look') {
       const app = args.app as AppId
       if (!Object.hasOwn(APPS, app)) return 'そのアプリはありません。'
+      if (app === 'posts' && args.view === 'search') {
+        if (!searchWords(args.query)) return '探す言葉がありません。'
+        // 探す言葉は検索リレーに届く。非公開の中身を渡したあとは、言葉を本人に確かめる
+        if (this.sawClosed) return 'ask'
+      }
       return this.hooks.open(app) ? 'allow' : 'ask'
     }
     try {
@@ -171,7 +181,8 @@ export class Agent {
     try {
       if (name === 'look') {
         const app = args.app as AppId
-        this.hooks.looking(app)
+        this.hooks.looking(app, app === 'posts' && args.view === 'search' ? searchWords(args.query) : undefined)
+        this.sawClosed ||= APPS[app].closed
         return JSON.stringify({ app: APPS[app].name, items: await this.twig.look(app, args) })
       }
       // 画面に出したものと同じ計画だけを実行する
@@ -207,6 +218,7 @@ export class Agent {
   }
 
   clear() {
+    this.sawClosed = false
     this.plans.clear()
     this.engine?.clear()
   }

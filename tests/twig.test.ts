@@ -76,6 +76,18 @@ describe('見る', () => {
     await w.io.publish([], me.event(10000, await me.signer.nip44Encrypt(me.pk, JSON.stringify([['p', yui.pk]]))))
     expect(await twig.look('contacts', { view: 'blocked' })).toMatchObject({ total: 0, note: '新しい一覧をまだ開けていないので、足りない人がいるかもしれない' })
   })
+  it('検索は、登録した検索リレーだけに聞き、言葉のない投稿は渡さない', async () => {
+    const asked: { relays: string[]; search?: string }[] = []
+    const ask = w.io.ask
+    w.io.ask = async (relays, f) => (asked.push({ relays, search: f.search }), ask(relays, f))
+    expect(await twig.look('posts', { view: 'search', query: 'おはよう' })).toMatchObject({ posts: [], note: expect.stringContaining('登録されていない') })
+    expect(asked).toEqual([])
+    await w.io.publish([], me.event(10007, '', [['relay', 'wss://search.example']]))
+    w.sent.length = 0
+    expect(await twig.look('posts', { view: 'search', query: ' おはよう\n' })).toMatchObject({ query: 'おはよう', posts: [{ text: 'おはよう', from: { name: 'ユイ' } }] })
+    expect(asked).toEqual([{ relays: ['wss://search.example'], search: 'おはよう' }])
+    expect(w.sent).toEqual([])
+  })
   it('見るだけでは何も送らない', async () => {
     for (const app of ['contacts', 'messages', 'posts', 'calendar', 'invitations', 'photos', 'emoji', 'relays'] as const) await twig.look(app)
     expect(w.sent).toEqual([])
