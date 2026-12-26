@@ -37,7 +37,12 @@ beforeEach(async () => {
   await twig.look('contacts')
   await twig.look('posts', { view: 'to_me' })
 })
-const run = async (name: string, args: object) => (await acts.plan(name, args as Record<string, unknown>)).run()
+const run = async (name: string, args: object) => {
+  const p = await acts.plan(name, args as Record<string, unknown>)
+  // だれに見えるかの断りは、確認に付けない（flow.act）
+  expect(p.head).not.toMatch(/公開され|だれでも|自分だけに見え/)
+  return p.run()
+}
 const refuse = (name: string, args: object) => expect(run(name, args)).rejects.toThrow(Refused)
 const last = () => w.sent.at(-1)!.event
 
@@ -64,7 +69,7 @@ describe('メッセージ', () => {
 describe('ポスト', () => {
   it('人と自分の絵文字に触れて、自分の書くリレーへ投稿する', async () => {
     const p = await acts.plan('post', { text: '@ユイ いい天気 :kusa: :no:', people: [id(yui)] })
-    expect(p.head).toContain('だれでも読めます')
+    expect(p.head).toBe('ポストに投稿。')
     expect(p.body).toBe('@ユイ いい天気 :kusa: :no:')
     await p.run()
     expect(last().content).toMatch(/^nostr:npub1\w+ いい天気 :kusa: :no:$/)
@@ -146,7 +151,7 @@ describe('ブロック', () => {
     await w.io.publish([], await list([['p', yui.pk], ['t', 'x']], [['word', 'y']]))
     w.sent.length = 0
     const p = await acts.plan('block', { person: id(ken) })
-    expect(p.head).toContain('自分だけに見えます')
+    expect(p.head).toBe('ブロックする。@twigのどのアプリでも隠れます。')
     expect(p.body).not.toContain('人から')
     expect(w.sent).toEqual([])
     await p.run()
@@ -174,7 +179,7 @@ describe('ブロック', () => {
 describe('予定と招待状', () => {
   it('足す', async () => {
     const p = await acts.plan('save_event', { title: '歯医者', date: day, time: '9:30', place: '駅前' })
-    expect(p.head).toContain('公開')
+    expect(p.head).toBe('予定を追加。')
     expect(p.body).toContain('場所：駅前')
     expect(p.calendar).toBeUndefined()
     await p.run()
@@ -243,9 +248,9 @@ describe('リレー', () => {
 })
 
 describe('アルバム', () => {
-  it('作って招く。公開されることを確認に出し、招かれた人は参加できる', async () => {
+  it('作って招く。招かれた人は参加できる', async () => {
     const plan = await acts.plan('change_album', { name: '京都', people: [id(yui)] })
-    expect(plan.head).toContain('公開されます')
+    expect(plan.head).toBe('共有アルバムを作る。')
     await plan.run()
     expect(w.sent.map((s) => s.event.kind)).toEqual([30006])
     expect(w.sent[0]!.event.tags).toContainEqual(['p', yui.pk])
