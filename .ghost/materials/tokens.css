@@ -89,6 +89,11 @@
 
   /* ── パソコンの画面（foundation.desktop） ── */
   --dialog: 28rem;              /* 中央に出すシートの幅 */
+  /* 線を横に寝かせた舞台（幅 64em 以上）。--line-across と --across-edge は src/ui/wave.ts と同じ値 */
+  --line-across: 42%;           /* 線の高さ */
+  --across-edge: 3%;            /* 線と列の、左右の端 */
+  --across-side: 27%;           /* 左のAI、右の自分の列の幅 */
+  --across-mid: 34%;            /* 真ん中の、確認の列の幅 */
 
   /* ── モーション ───────────────────────────── */
   --dur-fast: 120ms;
@@ -103,7 +108,7 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
-/* パソコンの幅のあるウインドウ（main.ts が html に data-desk を付ける）。指ではなくマウスで押すので、字と部品を小さくする。字幕と線はそのまま */
+/* パソコンの幅のあるウインドウ（main.ts が html に data-desk を付ける）。指ではなくマウスで押すので、字と部品を小さくする。字幕の大きさはそのまま */
 :root[data-desk] {
   --text-title: 600 0.9375rem/1.3 var(--font-ui);
   --text-headline: 600 0.9375rem/1.3 var(--font-ui);

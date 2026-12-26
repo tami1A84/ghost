@@ -1,6 +1,7 @@
 /* パソコンの画面（foundation.desktop）。ぜんぶをこの media の中に書き、マウスやトラックパッドで使う画面にだけ効かせる。
    iPhone と iPad には当たらない。色・角丸・余白・時間は、app.css と同じく tokens.css の名前だけで書く。
-   舞台は1枚のまま。html の data-desk が付いているあいだ（幅のあるウインドウ）だけ、シートを中央に出す */
+   舞台は1枚のまま。html の data-desk が付いているあいだ（幅のあるウインドウ）だけ、シートを中央に出す。
+   data-desk="three"（幅 64em 以上）では、線を横に寝かせて、字幕と確認を横に広く置く。線は src/ui/wave.ts が描く */
 
 @media (hover: hover) and (pointer: fine) {
   /* ── 重ねたとき：文字は明るく、行と面は薄く応える ── */
@@ -62,5 +63,51 @@
     html[data-desk] dialog.sheet[open] {
       transform: none;
     }
+  }
+
+  /* ── 舞台：線を横に寝かせる。線の下に、左からAIの字幕、確認、自分の字幕。上は針と、いま見ているアプリ ── */
+
+  html[data-desk='three'] .who {
+    top: calc(var(--line-across) + var(--gap-lg));
+    right: auto;
+    bottom: auto;
+    left: var(--across-edge);
+    transform: none;
+  }
+  html[data-desk='three'] .sub {
+    top: calc(var(--line-across) + var(--gap-lg) + 1rem + var(--gap-sm));
+    bottom: auto;
+    left: var(--across-edge);
+    width: var(--across-side);
+    max-height: calc(100% - var(--line-across) - var(--gap-lg) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
+  }
+  html[data-desk='three'] :is(.who-you, .sub-you) {
+    left: calc(100% - var(--across-edge) - var(--across-side));
+  }
+  html[data-desk='three'] .pick {
+    top: calc(var(--line-across) + var(--gap-lg));
+    left: calc(50% - var(--across-mid) / 2);
+    width: var(--across-mid);
+    max-height: calc(100% - var(--line-across) - var(--gap-lg) - var(--hit-min) - var(--gap-xl));
+    transform: none;
+  }
+  html[data-desk='three'] .apps {
+    top: auto;
+    right: var(--across-edge);
+    bottom: calc(100% - var(--line-across) + 2 * var(--gap-xl));
+    left: calc(50% - var(--across-mid) / 2);
+    transform: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-md) var(--gap-xl);
+  }
+  html[data-desk='three'] .apps span {
+    flex-direction: row-reverse;
+  }
+  html[data-desk='three'] .corner-left {
+    left: var(--across-edge);
+  }
+  html[data-desk='three'] .corner-right {
+    right: var(--across-edge);
   }
 }

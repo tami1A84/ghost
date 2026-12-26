@@ -1,18 +1,25 @@
 // 1本の線（pattern.stage）。静かなときはまっすぐ、声が出ると左にだけ針のように震える。
 // 上がAI、下が自分。自分の声はマイクの音の大きさと高さで、AIの声は字幕の進みで動く。
+// パソコンの広いウインドウ（html の data-desk="three"）では、線を横に寝かせる。左がAI、右が自分、針は上にだけ出る。
+
+import { THREE } from '../lib/desk'
 
 export type Mood = 'idle' | 'listening' | 'thinking' | 'speaking'
 
+/** 線を分ける数。横に寝かせると長くなるので、倍に分けて針の細さをそろえる */
 const N = 360
+const FINE = 2
+/** 横に寝かせた線の高さと端。tokens.css の --line-across と --across-edge と同じ値 */
+export const ACROSS = { y: 0.42, edge: 0.03 }
 const AI = 0.13
 const YOU = 0.85
 
 export class Wave {
   mood: Mood = 'idle'
   private readonly ctx: CanvasRenderingContext2D | null
-  private readonly values = new Float32Array(N)
-  private readonly gaps = new Float32Array(N)
-  private readonly tint = new Float32Array(N)
+  private readonly values = new Float32Array(N * FINE)
+  private readonly gaps = new Float32Array(N * FINE)
+  private readonly tint = new Float32Array(N * FINE)
   private voice: Uint8Array | null = null
   private sparks: { pos: number; w: number; amp: number; life: number; decay: number }[] = []
   private w = 0
@@ -24,24 +31,29 @@ export class Wave {
   private frame = 0
   private still = 0
   private last = 0
+  /** 線を横に寝かせているか */
+  private across = false
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
+  private readonly wide = matchMedia(THREE)
   private readonly onResize = () => this.resize()
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < N * FINE; i++) {
       const a = Math.sin(i * 0.27) * Math.cos(i * 0.13)
       const b = Math.sin(i * 0.79 + 0.8)
       this.gaps[i] = a > 0.58 || b < -0.74 ? 0.04 : 0.35 + 0.65 * Math.abs(b)
       this.tint[i] = Math.max(0, Math.sin(i * 0.19 + 0.5))
     }
     addEventListener('resize', this.onResize)
+    this.wide.addEventListener('change', this.onResize)
     this.resize()
   }
 
   destroy() {
     cancelAnimationFrame(this.frame)
     removeEventListener('resize', this.onResize)
+    this.wide.removeEventListener('change', this.onResize)
   }
 
   set(mood: Mood) {
@@ -86,6 +98,8 @@ export class Wave {
     // 120Hzの画面でも60回まで
     if (now - this.last >= 15) {
       this.last = now
+      // 字の置き方（desktop.css）と、いつも同じ印で決める
+      this.across = document.documentElement.dataset.desk === 'three'
       this.step()
       this.draw()
       // 静かになって1秒ほどしたら描くのをやめる（電池のため）
@@ -96,6 +110,8 @@ export class Wave {
 
   private step() {
     const calm = this.calm.matches
+    const fine = this.across ? FINE : 1
+    const n = N * fine
     this.time += 0.085
     let to = this.mood === 'listening' ? YOU : AI
     if (this.mood === 'thinking') {
@@ -109,7 +125,7 @@ export class Wave {
       for (let k = Math.random() > 0.5 ? 2 : 1; k--; )
         this.sparks.push({
           pos: Math.min(0.96, Math.max(0.04, this.focus + (Math.random() - 0.5) * 0.26)),
-          w: 0.006 + Math.random() * 0.015,
+          w: (0.006 + Math.random() * 0.015) / fine,
           amp: (0.45 + Math.random() * 0.9) * e,
           life: 1,
           decay: 0.18 + Math.random() * 0.22,
@@ -117,8 +133,9 @@ export class Wave {
     }
     this.sparks = this.sparks.filter((s) => (s.life -= s.decay) > 0)
     const spread = 0.14 + e * 0.13
-    for (let i = 0; i < N; i++) {
-      const t = i / (N - 1)
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1)
+      const f = t * fine
       const d = t - this.focus
       const env = Math.exp(-(d * d) / (2 * spread * spread))
       let shape: number
@@ -128,7 +145,7 @@ export class Wave {
         shape = Math.pow((this.voice[bin] ?? 0) / 255, 1.8) * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7 + this.time * 3)))
       } else {
         const raw = Math.abs(
-          Math.sin(t * 95 + this.time * 4.7) * 0.42 + Math.cos(t * 173 - this.time * 7.1) * 0.35 + Math.sin(t * 289 + this.time * 11.3) * 0.23,
+          Math.sin(f * 95 + this.time * 4.7) * 0.42 + Math.cos(f * 173 - this.time * 7.1) * 0.35 + Math.sin(f * 289 + this.time * 11.3) * 0.23,
         )
         shape = e * Math.pow(raw, 2.35) * 1.45
       }
@@ -146,16 +163,21 @@ export class Wave {
     const c = this.ctx
     if (!c) return
     c.clearRect(0, 0, this.w, this.h)
-    const cx = Math.floor(this.w / 2) + 0.5
-    const top = this.h * 0.09
-    const dy = (this.h * 0.81) / (N - 1)
-    const reach = Math.min(46, Math.max(28, this.w * 0.036))
-    let px = cx
-    let py = top
-    for (let i = 0; i < N; i++) {
-      const y = top + i * dy
+    const across = this.across
+    const n = across ? N * FINE : N
+    // 線そのものの位置と、線に沿った始まりと刻み
+    const base = Math.floor(across ? this.h * ACROSS.y : this.w / 2) + 0.5
+    const start = across ? this.w * ACROSS.edge : this.h * 0.09
+    const step = (across ? this.w * (1 - 2 * ACROSS.edge) : this.h * 0.81) / (n - 1)
+    const reach = across ? Math.min(72, this.h * 0.11) : Math.min(46, Math.max(28, this.w * 0.036))
+    let px = across ? start : base
+    let py = across ? base : start
+    for (let i = 0; i < n; i++) {
+      const along = start + i * step
       const amp = this.values[i]!
-      const x = cx - (amp > 0.008 ? amp * reach : 0)
+      const off = base - (amp > 0.008 ? amp * reach : 0)
+      const x = across ? along : off
+      const y = across ? off : along
       if (i) {
         const gap = this.gaps[i]!
         const alpha = Math.min(1, (gap * 0.58 + Math.min(1, amp * 1.45) * 0.92) * (0.84 + 0.16 * Math.sin(this.time * 1.15 + i * 0.24)))
