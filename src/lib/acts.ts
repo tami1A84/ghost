@@ -4,10 +4,10 @@
 
 import type { Event, EventTemplate } from 'nostr-tools'
 import { naddrEncode, npubEncode } from 'nostr-tools/nip19'
-import { newAlbum, sealForAlbum, wrapInvite } from './album'
+import { albumTemplate, isInvitationAlbum, joinTemplate, parseAlbum, PICTURE_SET, splitCoord } from './albums'
 import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks'
 import { addDays, dateWithWeekday, fromLocalInput, hm, localTimeZone, parseKey, todayKey } from './dates'
-import { AGGREGATORS, FALLBACK, newestOf, relayList } from './feed'
+import { AGGREGATORS, newestOf, relayList } from './feed'
 import { cleanBody, httpsOnly, oneLine, relayUrl } from './format'
 import { buildInvitation, draftOf, isInvitation, STATIONERY, STATIONERY_LABEL, stationeryOf, type Stationery } from './invite'
 import { buildListTags, parseList, type ListKind } from './lists'
@@ -15,7 +15,6 @@ import { KIND_CHAT, KIND_REACTION, makeRumor, peerOf, wrapFor, type Rumor } from
 import { APP_SET_D, coordOf, isShortcode, listedSets, parseSet, serversOf, withEmoji, withListedSet, withoutEmoji } from './nip30'
 import { buildDeletion, buildEvent, buildRsvp, isValidEvent, newer, type CalEvent, type Draft } from './nip52'
 import { followsOf } from './people'
-import { albumRecord, keyRecord, type AlbumDef } from './photos'
 import { CLAY, dataUrl, PHOTO_SERVER, serversFor, type Made, type Painter, type Put } from './picture'
 import { ANSWER, dayOf, inboxOf, peopleList, Refused, STATUS, uniq, type Twig } from './twig'
 
@@ -704,52 +703,41 @@ export class Acts {
   private changeAlbum(a: Args): Plan {
     const name = oneLine(str(a.name), 80)
     const people = uniq(list(a.people).map((p) => this.tw.personOf(p))).filter((p) => p !== this.tw.me)
-    const { me, io } = this.tw
-    const invite = async (keys: ReturnType<typeof newAlbum>, title: string, to: string[]): Promise<string | void> => {
-      const missed: string[] = []
-      const meta = to.length ? await this.tw.get(AGGREGATORS, { kinds: [10002, 10050], authors: to }, 4000) : []
-      for (const p of to) {
-        const inbox = inboxOf(newestOf(meta, p, 10050))
-        const relays = uniq([...(inbox.length ? inbox : relayList(newestOf(meta, p, 10002)).read.slice(0, 3)), FALLBACK])
-        const ok = await io.publish(relays, await wrapInvite(io.signer, me, keys, title, p)).catch(() => [])
-        if (!ok.length) missed.push(this.tw.nameOf(p))
-      }
-      if (missed.length) return `${missed.join('さん、')}さんには、招待が届きませんでした。ほかは終わりました。`
+    /** 招いた人が読むリレーにも送る */
+    const readers = async (to: string[]) => {
+      const meta = to.length ? await this.tw.get(AGGREGATORS, { kinds: [10002], authors: to }, 4000) : []
+      return to.flatMap((p) => relayList(newestOf(meta, p, 10002)).read.slice(0, 2)).slice(0, 8)
     }
     const names = people.map((p) => this.tw.called(p)).join('\n')
     if (!a.id) {
       if (!name) throw new Refused('アルバムの名前が要ります。')
       return {
-        head: '共有アルバムを作る。入れた人だけが見られます。',
+        head: '共有アルバムを作る。アルバムは公開されます。',
         body: name + (names ? `\n${names}` : ''),
         yes: '作る',
         ask: '作りますか？',
         done: 'アルバムを作りました。',
-        run: async () => {
-          const keys = newAlbum()
-          await this.send(keyRecord(keys.pk, await io.signer.nip44Encrypt(me, JSON.stringify({ sk: keys.sk, owner: me })), this.now()))
-          await this.send(albumRecord(keys.pk, sealForAlbum(keys, JSON.stringify({ name, members: people, hidden: [] })), this.now()))
-          return invite(keys, name, people)
-        },
+        run: async () => void (await this.send(albumTemplate(name, people, undefined, this.now()), await readers(people))),
       }
     }
     const { album } = this.tw.thing(a.id, 'album')
-    if (album.owner !== me) throw new Refused('アルバムを変えられるのは、作った人だけです。')
+    if (album.owner !== this.tw.me) throw new Refused('アルバムを変えられるのは、作った人だけです。')
+    if (isInvitationAlbum(album)) throw new Refused('招待状のアルバムです。名前や人は、招待状のほうを変えてください。')
     if (!!name === !!people.length) throw new Refused('名前を変えるか、人を招くか、どちらか1つにしてください。')
-    const fresh = people.filter((p) => !album.def.members.includes(p))
+    const fresh = people.filter((p) => !album.members.includes(p))
     if (!name && !fresh.length) throw new Refused('もう入っています。')
     return {
-      head: name ? `アルバム「${album.def.name}」の名前を変える。` : `アルバム「${album.def.name}」に招く。`,
+      head: name ? `アルバム「${album.name}」の名前を変える。名前は公開されます。` : `アルバム「${album.name}」に招く。招いた人は公開されます。`,
       body: name || fresh.map((p) => this.tw.called(p)).join('\n'),
       yes: name ? '変える' : '招く',
       ask: name ? '変えますか？' : '招きますか？',
       done: name ? '変えました。' : '招きました。',
       run: async () => {
-        const now = await this.tw.openAlbum(album.keys.sk, album.owner)
+        const prev = await this.tw.latest(PICTURE_SET, splitCoord(album.coord)!.d)
+        const now = prev && parseAlbum(prev)
         if (!now) throw new Refused('いまのアルバムを読めなかったので、変えませんでした。')
-        const def: AlbumDef = name ? { ...now.a.def, name } : { ...now.a.def, members: uniq([...now.a.def.members, ...fresh]) }
-        await this.send(albumRecord(album.keys.pk, sealForAlbum(album.keys, JSON.stringify(def)), Math.max(this.now(), now.at + 1)))
-        return name ? undefined : invite(album.keys, def.name, fresh)
+        const members = uniq([...now.members, ...fresh])
+        await this.send(albumTemplate(name || now.name, members, now.event, this.now()), await readers(members))
       },
     }
   }
@@ -757,15 +745,12 @@ export class Acts {
   private joinAlbum(a: Args): Plan {
     const { invite } = this.tw.thing(a.id, 'albumInvite')
     return {
-      head: '共有アルバムに参加する。',
-      body: `${oneLine(invite.name, 80)}\n${this.tw.called(invite.owner)}から`,
+      head: '共有アルバムに参加する。参加したことは公開されます。',
+      body: `${invite.name}\n${this.tw.called(invite.owner)}から`,
       yes: '参加',
       ask: '参加しますか？',
       done: '参加しました。写真のアプリで見られます。',
-      run: async () =>
-        void (await this.send(
-          keyRecord(invite.album, await this.tw.io.signer.nip44Encrypt(this.tw.me, JSON.stringify({ sk: invite.sk, owner: invite.owner })), this.now()),
-        )),
+      run: async () => void (await this.send(joinTemplate(invite.coord, true, undefined, this.now()))),
     }
   }
 }

@@ -1,5 +1,3 @@
-import { bytesToHex } from 'nostr-tools/utils'
-import * as nip44 from 'nostr-tools/nip44'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { addDays, todayKey } from '../src/lib/dates'
 import { shortNpub } from '../src/lib/format'
@@ -8,8 +6,8 @@ import { Twig } from '../src/lib/twig'
 import { NOW, Person, world } from './fake'
 
 const me = new Person(), yui = new Person(), stranger = new Person()
-const album = new Person()
 const start = NOW + 86_400
+const photo = (n: string) => [['url', `https://s.example/${n.repeat(64)}.jpg`], ['m', 'image/jpeg'], ['x', n.repeat(64)]]
 let w: ReturnType<typeof world>, twig: Twig
 
 beforeEach(async () => {
@@ -29,9 +27,11 @@ beforeEach(async () => {
     me.event(31922, '', [['d', 'trip'], ['title', '旅行'], ['start', addDays(todayKey(), 1)]]),
     me.event(30030, '', [['d', 'mine'], ['title', 'わたしの'], ['emoji', 'kusa', 'https://e.example/k.png']]),
     me.event(30078, 'x', [['d', 'photo.atwig.xyz:lib:1']]),
-    me.event(30078, await me.signer.nip44Encrypt(me.pk, JSON.stringify({ sk: bytesToHex(album.sk), owner: yui.pk })), [['d', 'photo.atwig.xyz:key:1']]),
-    yui.event(30078, nip44.encrypt(JSON.stringify({ name: '京都' }), nip44.getConversationKey(album.sk, album.pk)), [['d', `photo.atwig.xyz:album:${album.pk}`]]),
-    yui.event(30078, 'x', [['d', `photo.atwig.xyz:shared:${album.pk}:1`], ['p', album.pk]]),
+    me.event(1063, '', photo('a')),
+    yui.event(30006, '', [['d', 'kyoto'], ['title', '京都'], ['L', 'xyz.atwig.photo'], ['l', 'album', 'xyz.atwig.photo'], ['p', me.pk]]),
+    me.event(30078, '', [['d', `photo.atwig.xyz:join:${yui.pk}:kyoto`], ['a', `30006:${yui.pk}:kyoto`]]),
+    yui.event(1063, '', [...photo('b'), ['a', `30006:${yui.pk}:kyoto`]]),
+    stranger.event(1063, '', [...photo('c'), ['a', `30006:${yui.pk}:kyoto`]]),
   ])
   twig = new Twig(me.pk, w.io)
 })
@@ -56,7 +56,7 @@ describe('見る', () => {
   })
   it('招待状、写真、絵文字、リレー', async () => {
     expect(await twig.look('invitations')).toMatchObject([{ id: 'e1', title: '忘年会', from: { name: 'ユイ' }, myAnswer: '未回答' }])
-    expect(await twig.look('photos')).toMatchObject({ library: 1, sharedAlbums: [{ name: '京都', count: 1 }] })
+    expect(await twig.look('photos')).toMatchObject({ library: 2, sharedAlbums: [{ name: '京都', count: 1, mine: false }], invites: [] })
     expect(await twig.look('emoji')).toEqual([{ set: 'わたしの', inReactions: false, names: ['kusa'] }])
     const relays = (await twig.look('relays')) as { relay: string; state: string }[]
     expect(relays.find((r) => r.relay.includes('down'))?.state).toBe('つながらない')
