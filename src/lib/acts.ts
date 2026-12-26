@@ -172,9 +172,7 @@ export class Acts {
     const about = reply ?? quote
     let made: Made | null = null
     return {
-      head:
-        (reply ? `${this.tw.nameOf(reply.pubkey)}さんへの返信。` : quote ? `${this.tw.nameOf(quote.pubkey)}さんの投稿を引用。` : 'ポストに投稿。') +
-        'だれでも読めます。',
+      head: reply ? `${this.tw.nameOf(reply.pubkey)}さんへの返信。` : quote ? `${this.tw.nameOf(quote.pubkey)}さんの投稿を引用。` : 'ポストに投稿。',
       body: text + (about ? `\n\n元の投稿：${oneLine(about.content, 60)}` : ''),
       yes: reply ? '返信' : '投稿',
       ask: reply ? '返信しますか？' : '投稿しますか？',
@@ -245,7 +243,7 @@ export class Acts {
       return ids.length
     }
     return {
-      head: `${this.tw.nameOf(post.pubkey)}さんの投稿${undo ? 'のリアクションを取り消す' : 'にリアクション。だれでも見られます'}。`,
+      head: `${this.tw.nameOf(post.pubkey)}さんの投稿${undo ? 'のリアクションを取り消す' : 'にリアクション'}。`,
       body: undo ? about : `${shown}\n\n${about}`,
       yes: undo ? '取り消す' : '付ける',
       ask: undo ? '取り消しますか？' : 'リアクションを付けますか？',
@@ -268,7 +266,7 @@ export class Acts {
       tag: 'e',
       value: event.id,
       on,
-      head: on ? 'ブックマークに入れる。ブックマークは公開されます。' : 'ブックマークから外す。',
+      head: on ? 'ブックマークに入れる。' : 'ブックマークから外す。',
       body: `${this.tw.nameOf(event.pubkey)}さん：${oneLine(event.content, 80)}`,
       unit: '件',
     })
@@ -304,7 +302,7 @@ export class Acts {
       tag: 'p',
       value: pk,
       on,
-      head: on ? '連絡先に入れる。連絡先は公開されます。' : '連絡先から外す。',
+      head: on ? '連絡先に入れる。' : '連絡先から外す。',
       body: this.tw.called(pk),
       unit: '人',
     })
@@ -320,7 +318,7 @@ export class Acts {
     // 開けていない新しい版があるときは、ここでは決めつけない（実行の直前に開いて確かめる）
     if (now.has(pk) === on && !this.tw.blocks.locked) throw new Refused(same)
     return {
-      head: on ? 'ブロックする。@twigのどのアプリでも隠れます。一覧は自分だけに見えます。' : 'ブロックを解除する。',
+      head: on ? 'ブロックする。@twigのどのアプリでも隠れます。' : 'ブロックを解除する。',
       body: this.tw.called(pk),
       yes: on ? 'ブロック' : '解除',
       ask: on ? 'ブロックしますか？' : '解除しますか？',
@@ -377,7 +375,7 @@ export class Acts {
       if (drop || a.delete) throw new Refused('どのリストか、id で指してください。')
       const d = `l-${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')}`
       return {
-        head: '新しいリストを作る。リストは公開されます。',
+        head: '新しいリストを作る。',
         body: name + (add ? `\n${this.tw.called(add)}` : ''),
         yes: '作る',
         ask: '作りますか？',
@@ -466,7 +464,7 @@ export class Acts {
     }
     change(await this.tw.latest(0))
     return {
-      head: 'マイカードを変える。だれでも見られます。',
+      head: 'マイカードを変える。',
       body: edits.map(([, label, v]) => `${label}：${v || '（消す）'}`).join('\n'),
       yes: '変える',
       ask: '変えますか？',
@@ -494,12 +492,11 @@ export class Acts {
       card
         ? buildInvitation(draft, stationery ?? stationeryOf(prev!), prev, people, this.now())
         : buildEvent({ ...draft, participants: people }, prev, this.now())
-    const what = card ? '招待状' : '予定'
     const day = draft.allDay
       ? `${dateWithWeekday(draft.startDate!)}${draft.endDate! > addDays(draft.startDate!, 1) ? `〜${dateWithWeekday(addDays(draft.endDate!, -1))}` : ''} 終日`
       : `${dateWithWeekday(todayKey(new Date(draft.start! * 1000)))} ${hm(draft.start!)}${draft.end ? `〜${hm(draft.end)}` : ''}`
     const plan: Plan = {
-      head: `${prev ? `「${prev.title}」を変える` : what}。${what}は公開されます。`,
+      head: prev ? `「${prev.title}」を変える。` : card ? '招待状を作る。' : '予定を追加。',
       body: [
         draft.title,
         day,
@@ -568,7 +565,7 @@ export class Acts {
     if (ev.pubkey === this.tw.me) throw new Refused('自分の予定には返事できません。')
     if (!status) throw new Refused('answer は 参加・未定・不参加 のどれかです。')
     return {
-      head: `「${ev.title}」（${dayOf(ev)}）への返事。返事は公開されます。`,
+      head: `「${ev.title}」（${dayOf(ev)}）への返事。`,
       body: ANSWER[status],
       yes: '返事する',
       ask: '返事しますか？',
@@ -597,7 +594,7 @@ export class Acts {
     await set()
     const color = CLAY[str(a.color)] ? str(a.color) : '黄色'
     return {
-      head: '絵文字を作って、リアクションに出す。絵文字は公開されます。',
+      head: '絵文字を作って、リアクションに出す。',
       body: `:${name}:${photo ? '' : `\n「${str(a.text)}」を${color}で`}`,
       yes: '追加',
       ask: '追加しますか？',
@@ -712,7 +709,7 @@ export class Acts {
     if (!a.id) {
       if (!name) throw new Refused('アルバムの名前が要ります。')
       return {
-        head: '共有アルバムを作る。アルバムは公開されます。',
+        head: '共有アルバムを作る。',
         body: name + (names ? `\n${names}` : ''),
         yes: '作る',
         ask: '作りますか？',
@@ -727,7 +724,7 @@ export class Acts {
     const fresh = people.filter((p) => !album.members.includes(p))
     if (!name && !fresh.length) throw new Refused('もう入っています。')
     return {
-      head: name ? `アルバム「${album.name}」の名前を変える。名前は公開されます。` : `アルバム「${album.name}」に招く。招いた人は公開されます。`,
+      head: name ? `アルバム「${album.name}」の名前を変える。` : `アルバム「${album.name}」に招く。`,
       body: name || fresh.map((p) => this.tw.called(p)).join('\n'),
       yes: name ? '変える' : '招く',
       ask: name ? '変えますか？' : '招きますか？',
@@ -745,7 +742,7 @@ export class Acts {
   private joinAlbum(a: Args): Plan {
     const { invite } = this.tw.thing(a.id, 'albumInvite')
     return {
-      head: '共有アルバムに参加する。参加したことは公開されます。',
+      head: '共有アルバムに参加する。',
       body: `${invite.name}\n${this.tw.called(invite.owner)}から`,
       yes: '参加',
       ask: '参加しますか？',

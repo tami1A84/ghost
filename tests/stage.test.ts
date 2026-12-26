@@ -38,7 +38,7 @@ vi.mock('../src/lib/agent', () => ({
   Agent: class {
     stop() {}
     clear() {}
-    planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。だれでも読めます。', body: 'やあ<b>', yes: '投稿', ask: '投稿しますか？', ...fake.plan } : null)
+    planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。', body: 'やあ<b>', yes: '投稿', ask: '投稿しますか？', ...fake.plan } : null)
     prompt = async (t: string) => (fake.prompts.push(t), fake.results.shift())
     answer = async (id: string, yes: boolean) => (fake.answers.push([id, yes]), fake.results.shift())
   },
@@ -78,7 +78,7 @@ it('投稿は、最後まで読み上げたあとの、声の「はい」で進�
   fake.results = [post(), { state: 'done', text: '投稿しました。' }]
   await tap($('.press'))
   expect($('.pick .body').textContent).toBe('やあ<b>')
-  expect(fake.spoken).toEqual(['ポストに投稿。だれでも読めます。やあ<b>。投稿しますか？'])
+  expect(fake.spoken).toEqual(['ポストに投稿。やあ<b>。投稿しますか？'])
   expect(fake.answers).toEqual([])
   await later()
   expect(fake.answers).toEqual([['p', true]])
