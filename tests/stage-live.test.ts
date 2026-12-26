@@ -281,3 +281,23 @@ it('Gemini のキーでは、いままでどおり1回ずつ聞く', async () =>
   expect(live).toBeUndefined()
   expect(fake.ears).toBe(1)
 })
+
+it('確認のあいだ、広いウインドウの字幕は結びの一言だけ。全文の読み上げと、ほかの幅の字幕は変えない', async () => {
+  await tap($('.press'))
+  live.hooks.said('はい。')
+  fake.results = [post()]
+  live.hooks.asked('d1', 'やあと投稿')
+  await wait()
+  expect(fake.spoken).toEqual(['ポストに投稿。やあ。投稿しますか？'])
+  expect($('.sub-ai .full').textContent).toBe('ポストに投稿。やあ。投稿しますか？')
+  expect($('.sub-ai .brief').textContent).toBe('投稿しますか？')
+  expect($('.pick .body').textContent).toBe('やあ')
+  // 確認のあとの GPT-Live の話は、読んだ文に続けて足さない
+  fake.results = [done('投稿しました。')]
+  await tap([...document.querySelectorAll<HTMLElement>('.pick button')].find((b) => b.textContent === '投稿')!)
+  await wait()
+  live.hooks.said('投稿')
+  live.hooks.said('しました。')
+  expect($('.sub-ai .full').textContent).toBe('投稿しました。')
+  expect($('.sub-ai .brief').textContent).toBe('')
+})

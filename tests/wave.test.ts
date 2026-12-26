@@ -67,5 +67,5 @@ it('線の位置は、字の位置（tokens.css）と合っている', () => {
   expect(percent('--line-across')).toBe(ACROSS.y)
   expect(percent('--across-edge')).toBe(ACROSS.edge)
   // 下に出る針は、真ん中の確認の手前まで
-  expect(ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge)).toBeLessThan(0.5 - percent('--across-mid') / 2)
+  expect(ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge)).toBeLessThan(1 - 2 * ACROSS.edge - percent('--across-you') - percent('--across-mid'))
 })
