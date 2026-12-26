@@ -74,6 +74,7 @@ npm run engine   # engine/ を変えたときだけ。Rust、wasm32-unknown-unkn
 - `src/lib/twig.ts` — 8つのアプリの中身をリレーから読む。
 - `src/lib/acts.ts` — 8つのアプリに書く計画。`picture.ts` — 絵文字と写真の画像。
 - `src/lib/ai.ts` — AIの会社との通信と、キーの保存。
+- `src/lib/early.ts`、`public/early.js` — 隅の小窓で、つながるまでに話したことを取っておいて渡す。
 - `src/lib/live.ts` — GPT-Live との会話。oi-kit の [Huddle](https://goose-docs.ai/docs/oi-kit/demos/huddle/) と同じ分け方で、声のモデルが話し、任されたことを `agent.ts` が引き受ける。oi-kit の声の部品（`oi-kit-providers`）はブラウザ向けに組めない（`reqwest` の転送の設定がブラウザ版にない）ので、ここは TypeScript で書いた。
 - `src/lib/read.ts` — 決まった文を AI の声で読み、頼んだとおりに読めたかを確かめる。
 - `src/lib/voice.ts` — 録音、話し終わり。

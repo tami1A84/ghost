@@ -7,7 +7,7 @@ const fake = vi.hoisted(() => ({
   heard: null as string | null, ears: 0, company: 'openai', fail: null as unknown, plan: {} as object, stops: 0, say: 'end', recites: [] as string[], read: [] as string[], streams: [] as unknown[],
 }))
 type Hooks = import('../src/lib/live').LiveHooks
-let live: { paused: boolean; hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number }
+let live: { paused: boolean; hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number; keepEarly: boolean }
 vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null }))
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => [] }))
 vi.mock('../src/lib/picture', () => ({ painter: {}, put: async () => '' }))
@@ -44,7 +44,7 @@ vi.mock('../src/lib/live', () => {
       told: [string | null, string][] = []
       stream = {}
       ends = 0
-      constructor(_: unknown, readonly hooks: Hooks) {
+      constructor(_: unknown, readonly hooks: Hooks, readonly keepEarly = false) {
         live = this
       }
       async start() {
@@ -336,6 +336,20 @@ it('隅の小窓：呼ぶと会話が始まり、様子を題で知らせ、終�
     expect(document.title).toBe('ゴースト・話しています')
     await signal(true)
     expect([live.alive, document.title]).toEqual([false, 'ゴースト・待機'])
+  }))
+it('隅の小窓：つながる前でも話してよいと知らせ、つながる前に届いたことばを消さない', () =>
+  corner(async () => {
+    await signal()
+    expect(live.keepEarly).toBe(true)
+    live.hooks.ready!()
+    expect([document.title, document.querySelector('.sub-ai .full')!.textContent]).toEqual(['ゴースト・聞いています', 'はい、なんでしょう。'])
+    live.hooks.heard('あしたの')
+    live.hooks.heard('予定は？')
+    expect(document.querySelector('.sub-you')!.textContent).toBe('あしたの予定は？')
+    // GPT-Live の返事は、続けて足さずに置き換える
+    live.hooks.said('10時です。')
+    expect(document.querySelector('.sub-ai .full')!.textContent).toBe('10時です。')
+    await signal(true)
   }))
 it('隅の小窓：確認のあいだに終えると、送らずにやめる。次に呼んでも、前の確認は残らない', () =>
   corner(async () => {

@@ -8,6 +8,8 @@ vi.mock('../src/lib/voice', () => ({
     createMediaStreamSource: () => ({ connect: () => {} }),
   }),
 }))
+const early = vi.hoisted(() => ({ made: null as any }))
+vi.mock('../src/lib/early', () => ({ early: async () => early.made }))
 import { READER } from '../src/lib/ai'
 import { Live, liveSession, MicError, pieces, Talk, type LiveHooks } from '../src/lib/live'
 
@@ -81,8 +83,8 @@ beforeEach(() => {
   vi.stubGlobal('Audio', class { muted = false; srcObject = null; play = async () => {}; pause() {} })
 })
 afterEach(() => (vi.useRealTimers(), vi.unstubAllGlobals()))
-const open = async (connect = async (_: string, __: object) => 'answer') => {
-  const l = new Live(connect, hooks)
+const open = async (connect = async (_: string, __: object) => 'answer', keepEarly = false) => {
+  const l = new Live(connect, hooks, keepEarly)
   const p = l.start()
   p.catch(() => {})
   await vi.advanceTimersByTimeAsync(10)
@@ -303,4 +305,34 @@ it('会話の書き起こし', () => {
   expect(t.take(400)).toBe('ゴースト：やあ。\n本人：ユイに送って')
   expect(t.take(1000)).toBe('あと')
   expect(t.take(1000)).toBeNull()
+})
+it('隅の小窓：つながる前のことばを取っておき、つながったら渡す。確認のあいだのことばは渡さない', async () => {
+  const calls: string[] = []
+  const kept = { made: 'early' }
+  early.made = { track: kept, open: () => calls.push('open'), clear: () => calls.push('clear'), close: () => calls.push('close') }
+  hooks.ready = () => calls.push('ready')
+  try {
+    const l = await open(async () => (calls.push('connect'), 'answer'), true)
+    expect(calls).toEqual(['ready', 'connect', 'open'])
+    expect(pc.given).toBe(kept)
+    // 確認の聞き取りは、いつもどおり元のマイク
+    expect(l.stream!.getAudioTracks()[0]).toBe(track)
+    await l.hold()
+    expect(pc.given).toBeNull()
+    const back = l.release()
+    await vi.advanceTimersByTimeAsync(600)
+    await back
+    expect(calls.at(-1)).toBe('clear')
+    expect(pc.given).toBe(kept)
+    l.end()
+    expect(calls).toContain('close')
+    // 用意できなければ、いつものマイクをそのまま渡す
+    early.made = null
+    calls.length = 0
+    await open(undefined, true)
+    expect(pc.given).toBe(track)
+    expect(calls).toEqual([])
+  } finally {
+    delete hooks.ready
+  }
 })
