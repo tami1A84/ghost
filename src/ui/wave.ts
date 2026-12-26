@@ -1,16 +1,17 @@
 // 1本の線（pattern.stage）。静かなときはまっすぐ、声が出ると左にだけ針のように震える。
 // 上がAI、下が自分。自分の声はマイクの音の大きさと高さで、AIの声は字幕の進みで動く。
-// パソコンの広いウインドウ（html の data-desk="three"）では、線を横に寝かせる。左がAI、右が自分、針は上にだけ出る。
+// パソコンの広いウインドウ（html の data-desk="three"）では、線を横に寝かせる。左がAI、右が自分。
+// AIの字は線の上、自分の字は線の下にあるので、針はそれぞれ字のない側に出る（左では下、右では上）。
 
 import { THREE } from '../lib/desk'
 
 export type Mood = 'idle' | 'listening' | 'thinking' | 'speaking'
 
-/** 線を分ける数。横に寝かせると長くなるので、倍に分けて針の細さをそろえる */
+/** 線を分ける数。横に寝かせると長くなるので、倍に分けて、針の細さと広がりを縦のときとそろえる */
 const N = 360
 const FINE = 2
-/** 横に寝かせた線の高さと端。tokens.css の --line-across と --across-edge と同じ値 */
-export const ACROSS = { y: 0.42, edge: 0.03 }
+/** 横に寝かせた線。y と edge は tokens.css の --line-across、--across-edge と同じ値。turn より左では針が下に出る（真ん中の確認にかからない所まで） */
+export const ACROSS = { y: 0.5, edge: 0.03, turn: 0.29 }
 const AI = 0.13
 const YOU = 0.85
 
@@ -124,7 +125,7 @@ export class Wave {
     if (!calm && e > 0.14 && Math.random() < 0.65) {
       for (let k = Math.random() > 0.5 ? 2 : 1; k--; )
         this.sparks.push({
-          pos: Math.min(0.96, Math.max(0.04, this.focus + (Math.random() - 0.5) * 0.26)),
+          pos: Math.min(0.96, Math.max(0.04, this.focus + ((Math.random() - 0.5) * 0.26) / fine)),
           w: (0.006 + Math.random() * 0.015) / fine,
           amp: (0.45 + Math.random() * 0.9) * e,
           life: 1,
@@ -136,7 +137,7 @@ export class Wave {
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1)
       const f = t * fine
-      const d = t - this.focus
+      const d = (t - this.focus) * fine
       const env = Math.exp(-(d * d) / (2 * spread * spread))
       let shape: number
       if (this.voice) {
@@ -175,7 +176,8 @@ export class Wave {
     for (let i = 0; i < n; i++) {
       const along = start + i * step
       const amp = this.values[i]!
-      const off = base - (amp > 0.008 ? amp * reach : 0)
+      const needle = amp > 0.008 ? amp * reach : 0
+      const off = across && i / (n - 1) < ACROSS.turn ? base + needle : base - needle
       const x = across ? along : off
       const y = across ? off : along
       if (i) {

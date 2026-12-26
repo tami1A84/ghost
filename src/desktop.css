@@ -65,24 +65,34 @@
     }
   }
 
-  /* ── 舞台：線を横に寝かせる。線の下に、左からAIの字幕、確認、自分の字幕。上は針と、いま見ているアプリ ── */
+  /* ── 舞台：線を横に寝かせる。線の上の左にAIの字幕、線の下の真ん中に確認、右に自分の字幕。
+     名前は線のすぐそばに置き、字幕は線から離れるほうへ伸びる。針は字のない側に出る ── */
 
-  html[data-desk='three'] .who {
-    top: calc(var(--line-across) + var(--gap-lg));
+  html[data-desk='three'] :is(.who, .sub) {
+    top: auto;
     right: auto;
     bottom: auto;
     left: var(--across-edge);
     transform: none;
   }
-  html[data-desk='three'] .sub {
-    top: calc(var(--line-across) + var(--gap-lg) + 1rem + var(--gap-sm));
-    bottom: auto;
-    left: var(--across-edge);
-    width: var(--across-side);
-    max-height: calc(100% - var(--line-across) - var(--gap-lg) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
+  html[data-desk='three'] .who-ai {
+    bottom: calc(100% - var(--line-across) + var(--gap-lg));
+  }
+  html[data-desk='three'] .sub-ai {
+    bottom: calc(100% - var(--line-across) + var(--gap-lg) + 1rem + var(--gap-sm));
+    width: min(var(--across-ai), var(--sub-max));
+    max-height: calc(var(--line-across) - var(--gap-lg) - 1rem - var(--gap-sm) - var(--gap-xl));
   }
   html[data-desk='three'] :is(.who-you, .sub-you) {
-    left: calc(100% - var(--across-edge) - var(--across-side));
+    left: calc(100% - var(--across-edge) - var(--across-you));
+  }
+  html[data-desk='three'] .who-you {
+    top: calc(var(--line-across) + var(--gap-lg));
+  }
+  html[data-desk='three'] .sub-you {
+    top: calc(var(--line-across) + var(--gap-lg) + 1rem + var(--gap-sm));
+    width: var(--across-you);
+    max-height: calc(100% - var(--line-across) - var(--gap-lg) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
   }
   html[data-desk='three'] .pick {
     top: calc(var(--line-across) + var(--gap-lg));
@@ -93,9 +103,9 @@
   }
   html[data-desk='three'] .apps {
     top: auto;
-    right: var(--across-edge);
+    right: calc(var(--across-edge) + var(--across-you));
     bottom: calc(100% - var(--line-across) + 2 * var(--gap-xl));
-    left: calc(50% - var(--across-mid) / 2);
+    left: 50%;
     transform: none;
     display: flex;
     flex-wrap: wrap;

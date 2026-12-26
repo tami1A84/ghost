@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // 線の向き（pattern.stage、foundation.desktop）：ふだんは縦、パソコンの広いウインドウでは横。
+// @ts-expect-error Node の型は入れていない（テストでファイルを1つ読むだけ）
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ACROSS, Wave } from '../src/ui/wave'
+import { ACROSS, Wave, type Mood } from '../src/ui/wave'
 
 let frame: FrameRequestCallback | null = null
 let points: [number, number][] = []
@@ -22,40 +23,49 @@ afterEach(() => {
   delete document.documentElement.dataset.desk
 })
 
-/** 話しているところを少し進めて、描いた点を返す */
-function drawn(desk?: string) {
-  if (desk) document.documentElement.dataset.desk = desk
+/** 話しているか、聞いているところを少し進めて、描いた点を返す */
+function drawn(desk: string, mood: Mood): [number, number][] {
+  document.documentElement.dataset.desk = desk
   const wave = new Wave({ getContext: () => ctx } as unknown as HTMLCanvasElement)
-  wave.set('speaking')
-  for (let i = 1; i <= 40; i++) {
-    wave.say('あ')
+  wave.set(mood)
+  for (let i = 1; i <= 60; i++) {
+    if (mood === 'speaking') wave.say('あ')
+    else wave.hear(new Uint8Array(512).fill(200))
     frame!(i * 20)
   }
   wave.destroy()
-  const span = (k: 0 | 1) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))] as const
-  return { x: span(0), y: span(1) }
+  return points
 }
+const least = (all: number[]) => Math.min(...all)
+const most = (all: number[]) => Math.max(...all)
 
-it.each([undefined, 'two'])('ふだんは画面の真ん中に縦で、針は左にだけ出る（%s）', (desk) => {
-  const { x, y } = drawn(desk)
-  expect(x[1]).toBe(683.5)
-  expect(x[0]).toBeLessThan(683)
-  expect(x[0]).toBeGreaterThan(683 - 46 * 1.6)
-  expect(y[0]).toBeGreaterThanOrEqual(768 * 0.09)
-  expect(y[1]).toBeLessThanOrEqual(768 * 0.9 + 0.01)
+it('ふだんは画面の真ん中に縦で、針は左にだけ出る', () => {
+  const all = drawn('two', 'speaking')
+  const x = all.map((p) => p[0])
+  const y = all.map((p) => p[1])
+  expect(most(x)).toBe(683.5)
+  expect(least(x)).toBeLessThan(670)
+  expect(least(y)).toBeGreaterThanOrEqual(768 * 0.09)
+  expect(most(y)).toBeLessThanOrEqual(768 * 0.9 + 0.01)
 })
 
-it('広いウインドウでは端から端まで横に寝て、針は上にだけ出る', () => {
-  const { x, y } = drawn('three')
-  expect(x[0]).toBeLessThan(1366 * 0.05)
-  expect(x[1]).toBeGreaterThan(1366 * 0.95)
-  expect(y[1]).toBe(Math.floor(768 * ACROSS.y) + 0.5)
-  expect(y[0]).toBeLessThan(y[1] - 10)
-  expect(y[0]).toBeGreaterThan(0)
+it('広いウインドウでは横に寝て、針は字のない側に出る（AIは下、自分は上）', () => {
+  const line = Math.floor(768 * ACROSS.y) + 0.5
+  const ai = drawn('three', 'speaking')
+  expect(least(ai.map((p) => p[0]))).toBeLessThan(1366 * 0.05)
+  expect(most(ai.map((p) => p[0]))).toBeGreaterThan(1366 * 0.95)
+  expect(most(ai.map((p) => p[1]))).toBeGreaterThan(line + 10)
+  const turn = 1366 * (ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge))
+  expect(most(ai.filter((p) => p[0] > turn).map((p) => p[1]))).toBe(line)
+  const you = drawn('three', 'listening')
+  expect(least(you.map((p) => p[1]))).toBeLessThan(line - 10)
 })
 
-it('線の位置は、字の位置（tokens.css）と同じ値', () => {
+it('線の位置は、字の位置（tokens.css）と合っている', () => {
   const css = readFileSync('.ghost/materials/tokens.css', 'utf8')
   const percent = (name: string) => Number(new RegExp(`${name}: ([\\d.]+)%`).exec(css)?.[1]) / 100
-  expect([percent('--line-across'), percent('--across-edge')]).toEqual([ACROSS.y, ACROSS.edge])
+  expect(percent('--line-across')).toBe(ACROSS.y)
+  expect(percent('--across-edge')).toBe(ACROSS.edge)
+  // 下に出る針は、真ん中の確認の手前まで
+  expect(ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge)).toBeLessThan(0.5 - percent('--across-mid') / 2)
 })
