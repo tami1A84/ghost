@@ -43,6 +43,7 @@ export const keys = new NosskeyManager({
 /**
  * 起動時の確認は getClientCapabilities()。isPrfSupported() は使わない。
  * extension:prf が false と返ったときだけ「使えない」。返さない・取れないときは使える扱い（foundation.family）。
+ * 指紋や顔認証のないPC（Linux など）は userVerifyingPlatformAuthenticator が false になる。スマートフォンやセキュリティキーのパスキーは使えるので、見ない。
  * http と IP アドレスの場所では使えない。
  */
 export async function passkeysUsable(): Promise<boolean> {
