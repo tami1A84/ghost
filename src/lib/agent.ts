@@ -53,7 +53,7 @@ export const TOOLS = [
   tool('send_message', 'メッセージ（DM）を送る。', { person: text('人の id'), text: text('本文') }, ['person', 'text']),
   tool(
     'post',
-    'ポストに公開で投稿する。返信と引用もこれ。メッセージや写真など、非公開の中身は書かない。自分の絵文字は :名前: と書く。',
+    'ポストに公開で投稿する。返信と引用もこれ。メッセージなど、非公開の中身は書かない。自分の絵文字は :名前: と書く。',
     {
       text: text('本文。人に触れるときは @名前 と書き、people にその人を入れる'),
       reply_to: text('返信する投稿の id'),
@@ -102,7 +102,7 @@ export const TOOLS = [
   ),
   tool('change_emoji', '自分の絵文字を消す。または、セットをリアクションに出す・外す。', { remove: text('消す絵文字の名前'), set: text('セットの名前'), in_reactions: flag('出すとき true、外すとき false') }),
   tool('change_relay', 'リレーを1つ足す、外す。', { relay: text('アドレス'), use: pick(['読み書き', '読む', '書く', 'メッセージの受信', '検索']), on: flag('外すとき false') }, ['relay', 'use']),
-  tool('change_album', '写真の共有アルバムを作る、名前を変える、人を招く。', { id: text('アルバムの id。新しく作るときはなし'), name: text('名前'), people: people('招く人の id') }),
+  tool('change_album', '写真の共有アルバム（公開）を作る、名前を変える、人を招く。', { id: text('アルバムの id。新しく作るときはなし'), name: text('名前'), people: people('招く人の id') }),
   tool('join_album', '届いているアルバムの招待に参加する。', { id: text('招待の id') }, ['id']),
 ]
 

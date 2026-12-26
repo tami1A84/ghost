@@ -2,7 +2,7 @@
 // リレーと鍵は外から渡す（テストでは偽物）。ほかの人が書いたものは、形と署名を確かめてから使う。
 
 import type { Event, EventTemplate, Filter } from 'nostr-tools'
-import { albumKeys, openForAlbum, unwrapInvite, type AlbumKeys, type Invite } from './album'
+import { FILE_META, INVITATION_KINDS, isJoin, JOIN, PICTURE_SET, shelfOf, splitCoord, type SharedAlbum } from './albums'
 import { BLOCKS_KIND, BlockBook } from './blocks'
 import { addDays, dateWithWeekday, dayStart, hm, parseKey, todayKey } from './dates'
 import { AGGREGATORS, FALLBACK, loadPersonFeed, newestOf, profileOf, relayList } from './feed'
@@ -27,7 +27,6 @@ import {
   type RsvpStatus,
 } from './nip52'
 import { followsOf } from './people'
-import { albumD, KIND_APP, keyRecords, libraryCount, parseAlbumDef, parseAlbumKey, sharedCount, type AlbumDef } from './photos'
 import type { Reached } from './reach'
 
 export type AppId = 'contacts' | 'messages' | 'posts' | 'relays' | 'calendar' | 'photos' | 'invitations' | 'emoji'
@@ -47,7 +46,7 @@ export const APPS: Record<AppId, AppInfo> = {
   posts: { name: 'ポスト', icon: 'post', closed: false, locked: false },
   relays: { name: 'リレー', icon: 'relay', closed: false, locked: false },
   calendar: { name: 'カレンダー', icon: 'calendar', closed: false, locked: false },
-  photos: { name: '写真', icon: 'photos', closed: true, locked: true },
+  photos: { name: '写真', icon: 'photos', closed: true, locked: false },
   invitations: { name: '招待状', icon: 'invitation', closed: false, locked: false },
   emoji: { name: '絵文字', icon: 'emoji', closed: false, locked: false },
 }
@@ -88,18 +87,13 @@ export interface PeopleList {
   title: string
   people: string[]
 }
-export interface OpenAlbum {
-  keys: AlbumKeys
-  owner: string
-  def: AlbumDef
-}
 export type Thing =
   | { kind: 'post'; event: Event }
   | { kind: 'message'; rumor: Rumor }
   | { kind: 'event'; event: CalEvent }
   | { kind: 'list'; list: PeopleList }
-  | { kind: 'album'; album: OpenAlbum }
-  | { kind: 'albumInvite'; invite: Invite }
+  | { kind: 'album'; album: SharedAlbum }
+  | { kind: 'albumInvite'; invite: SharedAlbum }
 
 const PREFIX: Record<Thing['kind'], string> = { post: 'p', message: 'm', event: 'e', list: 'l', album: 'a', albumInvite: 'v' }
 
@@ -555,56 +549,40 @@ export class Twig {
 
   // ── 写真のアルバム ────────────────────────
 
+  /** 共有アルバムと、ライブラリの枚数。前の暗号化したアルバムは、「写真」でだけ見られる。 */
   private async photos() {
-    const got = (await this.get(this.write, { kinds: [KIND_APP], authors: [this.me], limit: 1000 })).filter((e) => e.pubkey === this.me)
-    const best = new Map<string, Event>()
-    for (const e of got) {
-      const cur = best.get(dTag(e))
-      if (!cur || newer(e, cur)) best.set(dTag(e), e)
-    }
-    const latest = [...best.values()]
-    const albums: { a: OpenAlbum; count: number }[] = []
-    for (const e of keyRecords(latest).slice(0, 30)) {
-      const k = parseAlbumKey(await this.io.signer.nip44Decrypt(this.me, e.content))
-      const open = k && (await this.openAlbum(k.sk, k.owner))
-      if (open) albums.push(open)
-    }
-    const wraps = await this.get(this.inbox.length ? this.inbox : [FALLBACK], { kinds: [KIND_WRAP], '#p': [this.me], '#k': [String(KIND_APP)], limit: 30 })
-    const joined = new Set(albums.map((x) => x.a.keys.pk))
-    const blocked = await this.blocked()
-    const invites = new Map<string, Invite>()
-    for (const w of wraps.filter(isAlbumWrap)) {
-      const i = await unwrapInvite(this.io.signer, w, this.me)
-      if (i && !joined.has(i.album) && i.owner !== this.me && !blocked.has(i.owner)) invites.set(i.album, i)
-    }
-    await this.loadNames([...albums.flatMap(({ a }) => [a.owner, ...a.def.members]), ...[...invites.values()].map((i) => i.owner)])
-    return {
-      library: libraryCount(latest),
-      sharedAlbums: albums.map(({ a, count }) => ({
-        id: this.tag({ kind: 'album', album: a }, a.keys.pk),
-        name: oneLine(a.def.name, 80),
-        count,
-        mine: a.owner === this.me,
-        people: uniq([a.owner, ...a.def.members]).filter((p) => p !== this.me && (a.owner === this.me || !blocked.has(p))).slice(0, 20).map((p) => this.person(p)),
-      })),
-      invites: [...invites.values()].map((i) => ({ id: this.tag({ kind: 'albumInvite', invite: i }, i.album), album: oneLine(i.name, 80), from: this.person(i.owner) })),
-      note: '写真そのものは見られません',
-    }
-  }
-
-  async openAlbum(sk: string, owner: string): Promise<{ a: OpenAlbum; count: number; at: number } | null> {
-    const keys = albumKeys(sk)
     const relays = uniq([...this.read, ...this.write])
-    const [defs, shared] = await Promise.all([
-      this.get(relays, { kinds: [KIND_APP], authors: [owner], '#d': [albumD(keys.pk)] }),
-      this.get(relays, { kinds: [KIND_APP], '#p': [keys.pk], limit: 1000 }),
+    const [own, mine, albums, invited] = await Promise.all([
+      this.get(this.write, { kinds: [JOIN], authors: [this.me], limit: 1000 }),
+      this.get(relays, { kinds: [FILE_META, RSVP], authors: [this.me], limit: 1000 }),
+      this.get(relays, { kinds: [PICTURE_SET, ...INVITATION_KINDS], authors: [this.me], '#l': ['album'], limit: 200 }),
+      this.get(relays, { kinds: [PICTURE_SET], '#p': [this.me], '#l': ['album'], limit: 200 }),
     ])
-    const e = newestOf(defs.filter((x) => dTag(x) === albumD(keys.pk)), owner, KIND_APP)
-    try {
-      const def = e && parseAlbumDef(openForAlbum(keys, e.content))
-      return def ? { a: { keys, owner, def }, at: e!.created_at, count: sharedCount(shared, keys.pk, [owner, ...def.members]) } : null
-    } catch {
-      return null // 開けないアルバムは出さない
+    const events = [...own.filter(isJoin), ...mine, ...albums, ...invited]
+    const hosts = uniq(mine.filter((e) => e.kind === RSVP).map((e) => splitCoord(e.tags.find((t) => t[0] === 'a')?.[1] ?? '')?.pubkey ?? '')).filter((p) => p && p !== this.me)
+    if (hosts.length) events.push(...(await this.get(relays, { kinds: INVITATION_KINDS, authors: hosts.slice(0, 300), '#l': ['album'], limit: 200 })))
+    const first = shelfOf(events, this.me)
+    const coords = [...first.albums, ...first.invites].map((a) => a.coord)
+    if (coords.length) events.push(...(await this.get(relays, { kinds: [FILE_META, RSVP], '#a': coords, limit: 1000 })))
+    const authors = uniq([this.me, ...events.filter((e) => e.kind !== RSVP).map((e) => e.pubkey)]).slice(0, 300)
+    events.push(...(await this.get(relays, { kinds: [5], authors, limit: 1000 })))
+
+    const shelf = shelfOf(events, this.me)
+    const blocked = await this.blocked()
+    const invites = shelf.invites.filter((a) => !blocked.has(a.owner))
+    await this.loadNames([...shelf.albums.flatMap((a) => [a.owner, ...a.members]), ...invites.map((a) => a.owner)])
+    return {
+      library: shelf.library.length + sealedCount(own),
+      sharedAlbums: shelf.albums.map((a) => ({
+        id: this.tag({ kind: 'album', album: a }, a.coord),
+        name: a.name,
+        count: a.photos.filter((p) => !blocked.has(p.author)).length,
+        mine: a.owner === this.me,
+        ...(INVITATION_KINDS.includes(a.kind) && { note: '招待状のアルバム' }),
+        people: uniq([a.owner, ...a.members]).filter((p) => p !== this.me && (a.owner === this.me || !blocked.has(p))).slice(0, 20).map((p) => this.person(p)),
+      })),
+      invites: invites.map((a) => ({ id: this.tag({ kind: 'albumInvite', invite: a }, a.coord), album: a.name, from: this.person(a.owner) })),
+      note: '写真そのものと、前の暗号化したアルバムは見られません',
     }
   }
 
@@ -668,7 +646,18 @@ export class Twig {
 
 export const dTag = (e: Event) => e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
 const byNew = (a: Event, b: Event) => b.created_at - a.created_at
-const isAlbumWrap = (w: Event) => w.tags.some((t) => t[0] === 'k' && t[1] === String(KIND_APP))
+/** 「写真」の、前の暗号化したライブラリの枚数（消したものは中身が空）。 */
+function sealedCount(own: Event[]): number {
+  const best = new Map<string, Event>()
+  for (const e of own) {
+    const cur = best.get(dTag(e))
+    if (dTag(e).startsWith('photo.atwig.xyz:lib:') && (!cur || newer(e, cur))) best.set(dTag(e), e)
+  }
+  return [...best.values()].filter((e) => e.content && !e.tags.some((t) => t[0] === 'deleted')).length
+}
+
+/** 前の「写真」のアルバムの招待。メッセージではないので、開かない */
+const isAlbumWrap = (w: Event) => w.tags.some((t) => t[0] === 'k' && t[1] === String(JOIN))
 
 /** 作者自身の kind:5 で消されたか（a タグ、または e タグ）。 */
 function gone(events: Event[], e: Event): boolean {

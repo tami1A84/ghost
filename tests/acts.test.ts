@@ -1,7 +1,5 @@
-import * as nip44 from 'nostr-tools/nip44'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Acts } from '../src/lib/acts'
-import { unwrapInvite } from '../src/lib/album'
 import { addDays, todayKey } from '../src/lib/dates'
 import { shortNpub } from '../src/lib/format'
 import { makeRumor, unwrap, wrapFor } from '../src/lib/nip17'
@@ -245,24 +243,27 @@ describe('リレー', () => {
 })
 
 describe('アルバム', () => {
-  it('作って招く。招かれた人だけが鍵を開けて参加できる', async () => {
-    await run('change_album', { name: '京都', people: [id(yui)] })
-    expect(w.sent.map((s) => s.event.kind)).toEqual([30078, 30078, 1059])
-    expect(JSON.stringify(w.sent)).not.toContain('京都')
-    const wrap = w.sent[2]!
-    expect(wrap.relays).toContain('wss://yui-inbox.example')
-    expect(await unwrapInvite(yui.signer, wrap.event, yui.pk)).toMatchObject({ name: '京都', owner: me.pk })
+  it('作って招く。公開されることを確認に出し、招かれた人は参加できる', async () => {
+    const plan = await acts.plan('change_album', { name: '京都', people: [id(yui)] })
+    expect(plan.head).toContain('公開されます')
+    await plan.run()
+    expect(w.sent.map((s) => s.event.kind)).toEqual([30006])
+    expect(w.sent[0]!.event.tags).toContainEqual(['p', yui.pk])
     expect(await twig.look('photos')).toMatchObject({ sharedAlbums: [{ id: 'a1', name: '京都', mine: true, people: [{ name: 'ユイ' }] }] })
     await run('change_album', { id: 'a1', name: '京都の旅' })
-    expect(await twig.look('photos')).toMatchObject({ sharedAlbums: [{ name: '京都の旅' }] })
+    expect(await twig.look('photos')).toMatchObject({ sharedAlbums: [{ name: '京都の旅', people: [{ name: 'ユイ' }] }] })
 
-    const events = w.sent.map((s) => s.event)
-    const theirs = world(yui, [yui.event(10050, '', [['relay', 'wss://yui-inbox.example']]), ...events])
+    const theirs = world(yui, w.sent.map((s) => s.event))
     const t = new Twig(yui.pk, theirs.io)
-    expect(await t.look('photos')).toMatchObject({ invites: [{ id: 'v1', album: '京都' }] })
+    expect(await t.look('photos')).toMatchObject({ invites: [{ id: 'v1', album: '京都の旅' }], sharedAlbums: [] })
     await (await new Acts(t, paint, put).plan('join_album', { id: 'v1' })).run()
-    const key = JSON.parse(nip44.decrypt(theirs.sent[0]!.event.content, nip44.getConversationKey(yui.sk, yui.pk))) as { owner: string }
-    expect(key.owner).toBe(me.pk)
     expect(await t.look('photos')).toMatchObject({ sharedAlbums: [{ name: '京都の旅', mine: false }], invites: [] })
+  })
+  it('招待状のアルバムも見える。名前と人は、招待状で変える', async () => {
+    await w.io.publish([], me.event(31923, '', [['d', 'bbq'], ['title', 'BBQ'], ['start', String(NOW + 86_400)], ['L', 'xyz.atwig.invitation'], ['l', 'album', 'xyz.atwig.invitation']]))
+    w.sent.length = 0
+    expect(await twig.look('photos')).toMatchObject({ sharedAlbums: [{ id: 'a1', name: 'BBQ', mine: true }] })
+    await refuse('change_album', { id: 'a1', name: '花見' })
+    expect(w.sent).toEqual([])
   })
 })

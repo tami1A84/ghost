@@ -12,5 +12,5 @@
 - アプリアイコンの元の絵は `.ghost/materials/app-icon-source.jpg` です。描き直さないでください。ホーム画面のアイコンは白い地を残さず、`.ghost/materials/app-icon-square.jpg`・`app-icon-maskable.jpg` から `python3 scripts/build-icons.py` で書き出します。
 - 色・角丸・余白・時間の出どころは `.ghost/materials/tokens.css` だけです。
 - `src/engine/` は `engine/`（Rust）から書き出したものです。直接直さず、`npm run engine` で作り直して、一緒にコミットしてください。
-- 家族の共通部品のコピー（`src/lib/{keys,dom,dates,feed,format,nip17,nip52,people,relays,unlock,keyboard,nip30,blossom,image,invite,crypto,album,lists}.ts`、`src/ui/{signin,common}.ts`）を直すときは、ほかのアプリのコピーも同じに直してください（`foundation.family`）。
+- 家族の共通部品のコピー（`src/lib/{keys,dom,dates,feed,format,nip17,nip52,people,relays,unlock,keyboard,nip30,blossom,image,invite,albums,lists}.ts`、`src/ui/{signin,common}.ts`）を直すときは、ほかのアプリのコピーも同じに直してください（`foundation.family`）。
 - できることを足す、AIに渡す中身を増やす、送り先を変えるときは、実装する前に人間に確認してください。
