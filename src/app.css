@@ -364,6 +364,10 @@ button.row:active {
   max-height: 30%;
   overflow: hidden;
 }
+/* 確認の一言。広いウインドウでだけ、全文の代わりに出す（desktop.css） */
+.sub-ai .brief {
+  display: none;
+}
 .sub-you {
   bottom: calc(var(--line-bottom) - 0.7em);
   max-height: 22%;

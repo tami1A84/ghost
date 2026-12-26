@@ -1,6 +1,7 @@
 /* パソコンの画面（foundation.desktop）。ぜんぶをこの media の中に書き、マウスやトラックパッドで使う画面にだけ効かせる。
    iPhone と iPad には当たらない。色・角丸・余白・時間は、app.css と同じく tokens.css の名前だけで書く。
-   舞台は1枚のまま。html の data-desk が付いているあいだ（幅のあるウインドウ）だけ、シートを中央に出す */
+   舞台は1枚のまま。html の data-desk が付いているあいだ（幅のあるウインドウ）だけ、シートを中央に出す。
+   data-desk="three"（幅 64em 以上）では、線を横に寝かせて、字幕と確認を横に広く置く。線は src/ui/wave.ts が描く */
 
 @media (hover: hover) and (pointer: fine) {
   /* ── 重ねたとき：文字は明るく、行と面は薄く応える ── */
@@ -62,5 +63,109 @@
     html[data-desk] dialog.sheet[open] {
       transform: none;
     }
+  }
+
+  /* ── 舞台：線を横に寝かせる。線の上の左にAIの字幕、線の下の真ん中に確認、右に自分の字幕。3つは同じ幅の列。
+     名前は線のそばに置き、長い字は横ではなく、線から離れるほうへ伸びる。針は字のない側に出る ── */
+
+  html[data-desk='three'] :is(.who, .sub) {
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: var(--across-edge);
+    transform: none;
+  }
+  html[data-desk='three'] .sub {
+    width: var(--across-col);
+    font: var(--text-across);
+  }
+  html[data-desk='three'] .who-ai {
+    bottom: calc(100% - var(--line-across) + var(--gap-xl));
+  }
+  /* 入りきらない分は、線から遠い端で薄く消える。消えるところは余白の分だけなので、短い字幕には掛からない */
+  html[data-desk='three'] .sub-ai {
+    bottom: calc(100% - var(--line-across) + var(--gap-xl) + 1rem + var(--gap-sm));
+    max-height: calc(var(--line-across) - var(--gap-xl) - 1rem - var(--gap-sm) - var(--gap-lg));
+    padding-top: var(--gap-xl);
+    mask-image: linear-gradient(to bottom, transparent, var(--bg-paper) var(--gap-xl));
+  }
+  /* 確認のあいだは、本文を線の下にだけ出す。AIの側は「投稿しますか？」のような一言 */
+  html[data-desk='three'] .sub-ai:has(.brief:not(:empty)) .full {
+    display: none;
+  }
+  html[data-desk='three'] .sub-ai .brief {
+    display: block;
+  }
+  html[data-desk='three'] :is(.who-you, .sub-you) {
+    left: calc(100% - var(--across-edge) - var(--across-col));
+  }
+  html[data-desk='three'] .who-you {
+    top: calc(var(--line-across) + var(--gap-xl));
+  }
+  html[data-desk='three'] .sub-you {
+    top: calc(var(--line-across) + var(--gap-xl) + 1rem + var(--gap-sm));
+    max-height: calc(100% - var(--line-across) - var(--gap-xl) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
+    padding-bottom: var(--gap-xl);
+    mask-image: linear-gradient(to top, transparent, var(--bg-paper) var(--gap-xl));
+  }
+  html[data-desk='three'] .pick {
+    top: calc(var(--line-across) + var(--gap-xl));
+    left: calc(50% - var(--across-col) / 2);
+    width: var(--across-col);
+    max-height: calc(100% - var(--line-across) - 2 * var(--gap-xl));
+    transform: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--label-tertiary) transparent;
+  }
+  /* 文字の入力を開いているときは、その欄にかからないように */
+  html[data-desk='three'] .stage:has(.talk-bar:not([hidden])) .pick {
+    max-height: calc(100% - var(--line-across) - 2 * var(--gap-xl) - var(--hit-min) - var(--gap-sm));
+  }
+  html[data-desk='three'] .pick .body {
+    margin-top: var(--gap-sm);
+    font: var(--text-across);
+  }
+  /* 本文とボタンのあいだを空ける。長い本文は、ボタンの手前で薄く消える */
+  html[data-desk='three'] .choices {
+    margin-top: var(--gap-lg);
+  }
+  html[data-desk='three'] .choices::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 100%;
+    height: var(--gap-lg);
+    background: linear-gradient(to top, var(--stage-pick), transparent);
+    pointer-events: none;
+  }
+  /* 段落の切れ目で終わると、全部に見えてしまうため */
+  html[data-desk='three'] .pick[data-more] .choices::after {
+    content: '続きがあります';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    font: var(--text-label);
+    line-height: var(--hit-min);
+    color: var(--label-secondary);
+    pointer-events: none;
+  }
+  html[data-desk='three'] .apps {
+    top: auto;
+    right: auto;
+    bottom: calc(100% - var(--line-across) + var(--gap-xl) + 1rem);
+    left: calc(50% - var(--across-col) / 2);
+    width: var(--across-col);
+    transform: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-md) var(--gap-xl);
+  }
+  html[data-desk='three'] .apps span {
+    flex-direction: row-reverse;
+  }
+  html[data-desk='three'] .corner-left {
+    left: var(--across-edge);
+  }
+  html[data-desk='three'] .corner-right {
+    right: var(--across-edge);
   }
 }

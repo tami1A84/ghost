@@ -64,10 +64,13 @@ export const answerOf = (said: string): 'yes' | 'no' | 'vague' | null => {
   return YES.test(s) ? 'yes' : NO.test(s) ? 'no' : VAGUE.test(s) ? 'vague' : null
 }
 
+/** 確認の結びの一言。読み上げの最後と、広いウインドウのAIの字幕（本文は確認の側にだけ出す） */
+const closing = (plan: Plan) => (plan.choose ? SAY.choose : plan.danger ? SAY.press : plan.ask)
+
 /** 確認を読み上げる文。画面に出したものと同じ中身で、短いIDだけは読まない。 */
 export function readout(plan: Plan): string {
   const t = `${plan.head}\n${plan.body}`.replace(/（npub1[^）]*）/g, '').replace(/\s*\n\s*/g, '。').replace(/。+/g, '。')
-  return `${t}${/[。？！]$/.test(t) ? '' : '。'}${plan.choose ? SAY.choose : plan.danger ? SAY.press : plan.ask}`
+  return `${t}${/[。？！]$/.test(t) ? '' : '。'}${closing(plan)}`
 }
 
 /** AIの失敗を、画面の1文にする。 */
@@ -135,14 +138,24 @@ export function stage(me: string, onSignedOut: () => void) {
   const press = button({ class: 'press', 'aria-label': '話す' })
   const whoAi = h('div', { class: 'who who-ai' }, 'AI AGENT')
   const whoYou = h('div', { class: 'who who-you' }, 'YOU')
-  const textAi = h('p', {})
-  const ai = h('div', { class: 'sub sub-ai', 'aria-live': 'polite' }, textAi)
+  const textAi = h('p', { class: 'full' })
+  /** 確認のあいだ、広いウインドウで全文の代わりに出す一言。同じ本文を2か所に出さないため。ほかの幅では隠れる（desktop.css） */
+  const briefAi = h('p', { class: 'brief' })
+  const ai = h('div', { class: 'sub sub-ai', 'aria-live': 'polite' }, textAi, briefAi)
+  /** 字幕に出ているのが、このアプリが読んだ文か。GPT-Live の話に続けて足さないため */
+  let ownWords = false
   const you = h('p', { class: 'sub sub-you' })
   const apps = h('div', { class: 'apps', 'aria-hidden': 'true' })
   const pick = h('div', {})
   /** 直前に足した・変えた予定を、iPhone のカレンダーに入れるリンク。確認が出ているあいだは隠れる（app.css） */
   const calendar = h('div', { class: 'cal' })
   const side = h('div', { class: 'pick' }, pick, calendar)
+  // 下に続きがある印。広いウインドウで「続きがあります」と出す（desktop.css）。読み残したまま決めないように
+  const markMore = () => side.toggleAttribute('data-more', side.scrollHeight - side.scrollTop - side.clientHeight > 4)
+  side.addEventListener('scroll', markMore, { passive: true })
+  const sizes = new ResizeObserver(markMore)
+  sizes.observe(side)
+  sizes.observe(pick)
   const settings = button({ class: 'corner corner-left' }, '設定')
   const toText = button({ class: 'corner corner-right', title: tip('文字で話しかける', '/') }, '文字')
   const words = h('input', { type: 'text', placeholder: '話しかける', 'aria-label': '話しかける', autocomplete: 'off', enterkeyhint: 'send' })
@@ -254,11 +267,13 @@ export function stage(me: string, onSignedOut: () => void) {
 
   // ── 話す ─────────────────────────────
 
-  /** 字幕を出しながら話す。途中で止められたら null。 */
-  async function say(text: string): Promise<Spoken | null> {
+  /** 字幕を出しながら話す。途中で止められたら null。brief は、広いウインドウの字幕にだけ出す短い形。 */
+  async function say(text: string, brief = ''): Promise<Spoken | null> {
     const my = ++turn
     setMood('speaking')
     textAi.textContent = ''
+    briefAi.textContent = brief
+    ownWords = true
     const chars = [...text]
     let shown = 0
     let timer: ReturnType<typeof setInterval> | undefined
@@ -308,7 +323,7 @@ export function stage(me: string, onSignedOut: () => void) {
     const app = appOf(ask)
     const plan = app ? null : agent.planOf(ask)
     if (!app && !plan) return
-    const spoken = await say(lead || (app ? seeText(app, queryOf(ask)) : readout(plan!)))
+    const spoken = await (lead ? say(lead) : say(app ? seeText(app, queryOf(ask)) : readout(plan!), app ? SAY.press : closing(plan!)))
     if (!plan || !spoken || asks[0] !== ask) return
     // 頼んだとおりに最後まで読めたと分かるときだけ、声の「はい」を受け付ける
     if (spoken !== 'end') return showAsk(spoken === 'off' ? SAY.off : SAY.mute)
@@ -385,6 +400,8 @@ export function stage(me: string, onSignedOut: () => void) {
       await live?.hold()
       if (my !== turn) return
       rest()
+      const plan = asks[0] && !appOf(asks[0]) ? agent?.planOf(asks[0]) : null
+      if (asks.length) briefAi.textContent = plan ? closing(plan) : SAY.press
       return byVoice ? readAsk() : undefined
     }
     const text = r.state === 'error' ? (r.kind === 'cancel' ? SAY.locked : errorText(r.kind, r.detail)) : plain(r.text) || SAY.empty
@@ -429,7 +446,7 @@ export function stage(me: string, onSignedOut: () => void) {
     misread = 0
     replaceChildren(pick)
     replaceChildren(apps)
-    textAi.textContent = ''
+    textAi.textContent = briefAi.textContent = ''
     you.textContent = '…'
     let who: 'you' | 'ai' | null = null
     let quiet: ReturnType<typeof setTimeout> | undefined
@@ -443,7 +460,8 @@ export function stage(me: string, onSignedOut: () => void) {
       },
       said: (t) => {
         if (live !== mine) return
-        if (who !== 'ai') textAi.textContent = ''
+        if (who !== 'ai' || ownWords) textAi.textContent = briefAi.textContent = ''
+        ownWords = false
         who = 'ai'
         textAi.textContent += t
         ai.scrollTop = ai.scrollHeight

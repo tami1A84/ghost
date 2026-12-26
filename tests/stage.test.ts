@@ -211,3 +211,14 @@ it('予定を足したあと、ファイルが取れたら「iPhoneのカレン�
   expect($('.cal a').textContent).toBe('iPhoneのカレンダーに追加')
   vi.unstubAllGlobals()
 })
+
+it('長い確認は、下に続きがあるあいだだけ印を付ける', async () => {
+  const side = $('.pick')
+  Object.defineProperties(side, { scrollHeight: { value: 500 }, clientHeight: { value: 300 } })
+  side.scrollTop = 0
+  side.dispatchEvent(new Event('scroll'))
+  expect(side.hasAttribute('data-more')).toBe(true)
+  side.scrollTop = 200
+  side.dispatchEvent(new Event('scroll'))
+  expect(side.hasAttribute('data-more')).toBe(false)
+})

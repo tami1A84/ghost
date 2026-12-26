@@ -13,7 +13,8 @@ const begin = (pubkey: string) => stage(pubkey, () => signinScreen(begin))
 if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
 followKeyboard()
 
-// 舞台は、パソコンでも列に分けない（foundation.desktop）。幅のあるウインドウでだけ、シートを中央に出し、字と部品を小さくする
+// 舞台は、パソコンでも1枚のまま（foundation.desktop）。幅のあるウインドウでだけ、シートを中央に出し、字と部品を小さくする。
+// もっと広いウインドウ（three）では、線を横に寝かせる（desktop.css、wave.ts）
 const arrange = () => {
   const root = document.documentElement
   const mode = deskMode()
