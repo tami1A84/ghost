@@ -1,0 +1,94 @@
+/* デスクトップの隅の小窓（foundation.desktop「隅の小窓」）。html に data-corner が付いているときだけ効く（src/lib/corner.ts）。
+   同じ舞台を、吹き出しの大きさに組みなおす：線は左の端に立ち、字は右に、上から順に流れる。
+   色・角丸・余白・時間は、app.css と同じく tokens.css の名前だけで書く */
+
+html[data-corner] .stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--gap-lg) var(--gap-lg) var(--gap-lg) var(--corner-text);
+  /* 小さな面では、真ん中の光は字のむらに見えるので敷かない */
+  background: var(--bg-paper);
+}
+
+/* 線は、いつもの真ん中から左の端へ寄せるだけ（描くのは wave.ts のまま） */
+html[data-corner] .wave {
+  transform: translateX(calc(var(--corner-line) - 50%));
+}
+
+html[data-corner] :is(.sub, .apps, .pick) {
+  position: relative;
+  inset: auto;
+  width: auto;
+  max-height: none;
+  min-height: 0;
+  transform: none;
+}
+html[data-corner] :is(.who, .corner-left, .home-notice) {
+  display: none;
+}
+html[data-corner] .sub-ai {
+  flex: 0 1 auto;
+}
+html[data-corner] .apps {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-md);
+}
+html[data-corner] .apps:empty {
+  display: none;
+}
+html[data-corner] .apps span {
+  flex-direction: row-reverse;
+}
+html[data-corner] .apps img {
+  width: var(--icon);
+  height: var(--icon);
+}
+html[data-corner] .pick {
+  flex: 0 1 auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--label-tertiary) transparent;
+}
+/* 自分のことばは下の端に、2行まで。右下の「文字」にかからないように空ける */
+html[data-corner] .sub-you {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 2.7em;
+  margin-top: auto;
+  margin-right: calc(var(--hit-min) + var(--gap-sm));
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+
+/* 確認のあいだは、確認だけを出す。同じ本文を2か所に出さない */
+html[data-corner='ask'] :is(.sub, .apps, .corner-right) {
+  display: none;
+}
+html[data-corner] .pick .body {
+  margin-top: var(--gap-sm);
+}
+html[data-corner] .choices {
+  margin-top: var(--gap-sm);
+  background: var(--bg-paper);
+}
+/* 長い本文は、ボタンの手前で薄く消える */
+html[data-corner] .choices::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--gap-lg);
+  background: linear-gradient(to top, var(--bg-paper), transparent);
+  pointer-events: none;
+}
+
+/* 文字を入れているあいだは、その欄にかからないように */
+html[data-corner] .stage:has(.talk-bar:not([hidden])) {
+  padding-bottom: calc(var(--hit-min) + var(--gap-xl));
+}
+html[data-corner] .stage:has(.talk-bar:not([hidden])) .sub-you {
+  margin-right: 0;
+}

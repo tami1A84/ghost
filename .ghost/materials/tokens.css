@@ -95,6 +95,10 @@
   --across-col: min(24rem, (100% - 2 * var(--across-edge)) / 3 - var(--gap-xl)); /* AI、確認、自分の3つの列。同じ幅で、1行は24字まで */
   --text-across: 400 1rem/1.7 var(--font-ui);  /* 3つの列の字 */
 
+  /* ── デスクトップの隅の小窓（foundation.desktop） ── */
+  --corner-line: 40px;          /* 線の位置。左の端から */
+  --corner-text: 60px;          /* 字の始まり */
+
   /* ── モーション ───────────────────────────── */
   --dur-fast: 120ms;
   --dur-normal: 240ms;
