@@ -116,6 +116,8 @@ export function stage(me: string, onSignedOut: () => void) {
   const corner = isCorner()
   /** パスキーやキーの入力を待っている */
   let opening = false
+  /** この舞台を離れた（サインアウト） */
+  let left = false
   /** 直前の仕事。重ねて動かさない */
   let running: Promise<unknown> = Promise.resolve()
 
@@ -595,9 +597,10 @@ export function stage(me: string, onSignedOut: () => void) {
       if (!isWarm()) await unlock()
       const got = await openAccess(me)
       opening = false
+      // 確認のあいだに終えられても、済んだ確認は残す。次に呼んだとき、もう一度求めないため
+      if (got && !left && !agent && hasAccess(me)) use(got)
       if (my !== turn) return tell(), false
-      if (!got) throw new Error('no access')
-      use(got)
+      if (!agent) throw new Error('no access')
       return true
     } catch {
       opening = false
@@ -790,6 +793,7 @@ export function stage(me: string, onSignedOut: () => void) {
   }
   if (corner) document.addEventListener('keydown', onCorner)
   function leave() {
+    left = true
     stop()
     dropAgent()
     wave.destroy()

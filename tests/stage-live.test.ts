@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   results: [] as unknown[], prompts: [] as string[], answers: [] as [string, boolean][], spoken: [] as string[], log: [] as string[],
   heard: null as string | null, ears: 0, company: 'openai', fail: null as unknown, plan: {} as object, stops: 0, say: 'end', recites: [] as string[], read: [] as string[], streams: [] as unknown[],
+  opens: 0, opened: null as Promise<void> | null,
 }))
 type Hooks = import('../src/lib/live').LiveHooks
 let live: { paused: boolean; hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number; keepEarly: boolean }
@@ -71,7 +72,7 @@ vi.mock('../src/lib/live', () => {
 })
 vi.mock('../src/lib/ai', async (orig) => ({
   ...(await orig<typeof import('../src/lib/ai')>()),
-  hasAccess: () => true, openAccess: async () => ({ company: fake.company, model: 'm', key: 'sk-x' }), transcribe: async () => fake.heard,
+  hasAccess: () => true, openAccess: async () => (fake.opens++, await fake.opened, { company: fake.company, model: 'm', key: 'sk-x' }), transcribe: async () => fake.heard,
 }))
 vi.mock('../src/lib/agent', () => ({
   Agent: class {
@@ -364,6 +365,25 @@ it('隅の小窓：確認のあいだに終えると、送らずにやめる。�
     expect(document.querySelector('.pick .choices')).toBeNull()
     await signal()
     expect([live.alive, document.title]).toEqual([true, 'ゴースト・聞いています'])
+  }))
+it('隅の小窓：鍵の確認の途中で終えても、済んだ確認はむだにしない。次に呼んだときは、もう求めない', () =>
+  corner(async () => {
+    fake.opens = 0
+    let done = () => {}
+    fake.opened = new Promise((r) => (done = r))
+    try {
+      await signal()
+      await signal(true)
+      const before = live
+      done()
+      await wait()
+      // 終えたあとなので、会話は始めない
+      expect([live === before, document.title]).toEqual([true, 'ゴースト・待機'])
+      await signal()
+      expect([live.alive, fake.opens]).toEqual([true, 1])
+    } finally {
+      fake.opened = null
+    }
   }))
 it('隅の小窓でないときは、合図のキーに応えず、題も変えない', async () => {
   document.title = 'ゴースト'
