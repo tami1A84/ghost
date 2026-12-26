@@ -7,6 +7,7 @@ import { BLOCKS_KIND, BlockBook } from './blocks'
 import { addDays, dateWithWeekday, dayStart, hm, parseKey, todayKey } from './dates'
 import { AGGREGATORS, FALLBACK, loadPersonFeed, newestOf, profileOf, relayList } from './feed'
 import { cleanBody, displayName, oneLine, relayUrl, shortNpub, type ProfileLike } from './format'
+import type { Place } from './here'
 import { guestList, isInvitation, STATIONERY_LABEL, stationeryOf } from './invite'
 import { parseList } from './lists'
 import { KIND_CHAT, KIND_WRAP, peerOf, unwrap, type Rumor, type Signer } from './nip17'
@@ -65,6 +66,9 @@ export interface Io {
   warm(): boolean
   now(): number
 }
+
+/** 一覧などを開いていて、「これ」がどれか決まらない */
+export const nothingOpen = (app: AppId) => `${APPS[app].name}は開いているが、どれか1つは開いていない。どれのことかを、本人に短く聞く。`
 
 /** AIに理由を返して、やり直させる。 */
 export class Refused extends Error {}
@@ -340,11 +344,18 @@ export class Twig {
   }
 
   private async messages() {
+    const list = (await this.letters(80, await this.blocked())).slice(0, 30)
+    await this.loadNames(list.map((r) => peerOf(r, this.me)!))
+    return list.map((r) => this.messageLine(r))
+  }
+
+  /** 届いた包みを新しいほうから max 件開いて、新しい順に。blocked の人のものは外す。 */
+  private async letters(max: number, blocked: Set<string>): Promise<Rumor[]> {
     const relays = this.inbox.length ? this.inbox : [FALLBACK]
-    const wraps = (await this.get(relays, { kinds: [KIND_WRAP], '#p': [this.me], limit: 80 }))
+    const wraps = (await this.get(relays, { kinds: [KIND_WRAP], '#p': [this.me], limit: max }))
       // 「写真」の参加の知らせも同じ包みで届く。k で分かるので開かない
       .filter((w) => !isAlbumWrap(w))
-      .slice(0, 80)
+      .slice(0, max)
     for (const w of wraps) {
       if (this.opened.has(w.id)) continue
       const r = await unwrap(this.io.signer, w, this.me)
@@ -355,23 +366,47 @@ export class Twig {
       const r = this.opened.get(w.id)
       if (r && (r.kind === KIND_CHAT || r.kind === 15) && peerOf(r, this.me)) talk.set(r.id, r)
     }
+    return [...talk.values()].filter((r) => !blocked.has(peerOf(r, this.me)!)).sort((a, b) => b.created_at - a.created_at)
+  }
+
+  private messageLine(r: Rumor) {
+    const peer = peerOf(r, this.me)!
+    return {
+      id: this.tag({ kind: 'message', rumor: r }, r.id),
+      with: this.person(peer),
+      from: r.pubkey === this.me ? 'わたし' : this.nameOf(peer),
+      at: when(r.created_at),
+      text: r.kind === KIND_CHAT ? cleanBody(r.content, 400) : '（写真かファイル）',
+      ...(this.follows.includes(peer) ? {} : { note: '連絡先にいない人' }),
+    }
+  }
+
+  // ── いま開いている画面（here.ts） ────────────────
+
+  async lookAt(place: Place): Promise<unknown> {
+    if (!place.id) throw new Refused(nothingOpen(place.app))
+    await this.ready()
+    return place.kind === 'person' ? this.conversation(place.id) : this.openPost(place.id)
+  }
+
+  /** 1人との会話。包みの外からは相手が分からないので、足りなければ、さかのぼって開く。 */
+  private async conversation(peer: string) {
     const blocked = await this.blocked()
-    const list = [...talk.values()]
-      .filter((r) => !blocked.has(peerOf(r, this.me)!))
-      .sort((a, b) => b.created_at - a.created_at)
-      .slice(0, 30)
-    await this.loadNames(list.map((r) => peerOf(r, this.me)!))
-    return list.map((r) => {
-      const peer = peerOf(r, this.me)!
-      return {
-        id: this.tag({ kind: 'message', rumor: r }, r.id),
-        with: this.person(peer),
-        from: r.pubkey === this.me ? 'わたし' : this.nameOf(peer),
-        at: when(r.created_at),
-        text: r.kind === KIND_CHAT ? cleanBody(r.content, 400) : '（写真かファイル）',
-        ...(this.follows.includes(peer) ? {} : { note: '連絡先にいない人' }),
-      }
-    })
+    if (blocked.has(peer)) throw new Refused('ブロックした人との会話は見られません。')
+    const mine = async (max: number) => (await this.letters(max, blocked)).filter((r) => peerOf(r, this.me) === peer)
+    let list = await mine(80)
+    if (list.length < 10) list = await mine(400)
+    await this.loadNames([peer])
+    return { with: this.person(peer), order: '古い順。最後がいちばん新しい', messages: list.slice(0, 30).reverse().map((r) => this.messageLine(r)) }
+  }
+
+  private async openPost(id: string) {
+    const got = await this.get(uniq([...this.read, ...this.write, ...AGGREGATORS.slice(0, 2)]), { ids: [id] })
+    const event = got.find((e) => e.id === id)
+    if (!event) throw new Refused('開いている投稿を、リレーから読めませんでした。')
+    if (event.kind !== 1) throw new Refused('開いているものは、ふつうの投稿ではないので、ここでは読めません。')
+    if ((await this.blocked()).has(event.pubkey)) throw new Refused('ブロックした人の投稿は見られません。')
+    return this.thread(this.tag({ kind: 'post', event }, event.id))
   }
 
   // ── ポスト ─────────────────────────────

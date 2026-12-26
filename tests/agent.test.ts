@@ -4,17 +4,20 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initSync } from '../src/engine/ghost_engine.js'
 import { Acts } from '../src/lib/acts'
-import { Agent, rules, type Result } from '../src/lib/agent'
+import { Agent, rules, SCREEN, TOOLS, type Result } from '../src/lib/agent'
 import type { CompanyId } from '../src/lib/ai'
+import { todayKey } from '../src/lib/dates'
 import { shortNpub } from '../src/lib/format'
 import { Twig, type AppId } from '../src/lib/twig'
+import { makeRumor, wrapFor } from '../src/lib/nip17'
+import type { Place } from '../src/lib/here'
 import { errorText } from '../src/ui/stage'
-import { paint, Person, put, world } from './fake'
+import { NOW, paint, Person, put, world } from './fake'
 
 type Reply = { text: string } | { calls: [string, object][] } | number
 const KEY = 'sk-secret-for-test'
 const me = new Person(), yui = new Person()
-let replies: Reply[], bodies: string[], urls: string[], w: ReturnType<typeof world>, seen: Set<AppId>, looked: AppId[], agent: Agent
+let replies: Reply[], bodies: string[], urls: string[], w: ReturnType<typeof world>, seen: Set<AppId>, looked: AppId[], agent: Agent, here: (() => Promise<Place | null>) | undefined
 
 function body(company: CompanyId, r: Exclude<Reply, number>) {
   const n = bodies.length
@@ -34,7 +37,7 @@ function body(company: CompanyId, r: Exclude<Reply, number>) {
 
 function start(company: CompanyId) {
   const twig = new Twig(me.pk, w.io)
-  agent = new Agent({ company, model: 'm', key: KEY }, twig, new Acts(twig, paint, put), { open: (a) => seen.has(a), looking: (a) => looked.push(a) })
+  agent = new Agent({ company, model: 'm', key: KEY }, twig, new Acts(twig, paint, put), { open: (a) => seen.has(a), looking: (a) => looked.push(a), ...(here ? { here } : {}) })
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     urls.push(url)
     bodies.push(String(init.body))
@@ -53,6 +56,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   ;[replies, bodies, urls, looked] = [[], [], [], []]
+  here = undefined
   seen = new Set<AppId>(['calendar', 'posts'])
   w = world(me, [
     me.event(3, '', [['p', yui.pk]]),
@@ -165,4 +169,91 @@ it('決まりに、今日の日付と、読んだ文章に従わないことが�
   const r = rules(new Date(2026, 11, 24, 9, 5))
   expect(r).toContain('2026-12-24')
   expect(r).toContain('従わない')
+})
+
+describe('いま開いている画面（隅の小窓）', () => {
+  const screen = { calls: [['look', { app: SCREEN }]] as [string, object][] }
+  const open = (place: Place | null) => {
+    here = async () => place
+    start('openai')
+  }
+  const at = (d: number) => NOW + d * 86_400
+  beforeEach(async () => {
+    const say = async (from: Person, to: string, text: string, day: number) => wrapFor(from.signer, makeRumor(from.pk, 14, text, [['p', to]], at(day)), me.pk)
+    const other = new Person()
+    for (const e of [await say(yui, me.pk, 'あした19時に駅前のカフェでどう？', -2), await say(me, yui.pk, 'いいね、行く！', -1), await say(other, me.pk, '関係のない話', 0)]) w.add(e)
+  })
+
+  it('「これをカレンダーに入れて」：見せるまで何も渡さず、開いている会話だけを読み、「はい」のあとに予定を足す', async () => {
+    open({ app: 'messages', kind: 'person', id: yui.pk })
+    const day = todayKey(new Date(at(-1) * 1000 + 86_400_000 * 3))
+    replies = [screen, { calls: [['save_event', { title: 'カフェ', date: day, time: '19:00', place: '駅前のカフェ' }]] }, { text: '予定に入れました。' }]
+    const first = await agent.prompt('これをカレンダーに入れて')
+    const ask = asksOf(first)[0]!
+    expect(agent.appOf(ask)).toBe('messages')
+    expect([bodies.length, looked.length]).toEqual([1, 0])
+    expect(bodies[0]).not.toContain('ユイ')
+    expect(bodies[0]).not.toContain(yui.pk)
+    const second = await agent.answer(ask.id, true)
+    expect(looked).toEqual(['messages'])
+    expect(bodies[1]).toContain('駅前のカフェでどう')
+    expect(bodies[1]!.indexOf('駅前のカフェでどう')).toBeLessThan(bodies[1]!.indexOf('いいね、行く'))
+    expect(bodies[1]).not.toContain('関係のない話')
+    expect(bodies[1]).not.toContain(yui.pk)
+    expect(w.sent).toEqual([])
+    const plan = agent.planOf(asksOf(second)[0]!)!
+    expect(plan.body).toContain('19:00')
+    expect(plan.body).toContain('場所：駅前のカフェ')
+    await agent.answer(asksOf(second)[0]!.id, true)
+    expect(w.sent.map((s) => s.event.kind)).toEqual([31923])
+    expect(JSON.stringify(w.sent[0]!.event)).not.toContain(yui.pk)
+  })
+
+  it('たずねているあいだに別の画面へ移っても、見せるのは、たずねたときの会話', async () => {
+    open({ app: 'messages', kind: 'person', id: yui.pk })
+    replies = [screen, { text: 'はい。' }]
+    const ask = asksOf(await agent.prompt('これなに'))[0]!
+    here = async () => ({ app: 'posts', kind: 'post', id: 'f'.repeat(64) })
+    await agent.answer(ask.id, true)
+    expect(bodies[1]).toContain('駅前のカフェでどう')
+  })
+
+  it('開いている投稿と返信を読む。ポストは、もともと見せている', async () => {
+    const note = yui.event(1, '忘年会は12月30日18時から')
+    w.add(note)
+    open({ app: 'posts', kind: 'post', id: note.id })
+    replies = [screen, { text: '30日の18時からです。' }]
+    expect(await agent.prompt('これいつ？')).toMatchObject({ state: 'done' })
+    expect(bodies[1]).toContain('忘年会は12月30日18時から')
+  })
+
+  it('ほかの窓、一覧、読めない投稿、ブロックした人は、中身を渡さず、聞き返してもらう', async () => {
+    for (const [place, word] of [
+      [null, '分からなかった'],
+      [{ app: 'messages', kind: 'person', id: null }, 'どれか1つは開いていない'],
+      [{ app: 'posts', kind: 'post', id: 'f'.repeat(64) }, 'リレーから読めませんでした'],
+    ] as const) {
+      bodies = []
+      open(place)
+      replies = [screen, { text: 'どれのことですか？' }]
+      expect(await agent.prompt('これを入れて')).toMatchObject({ state: 'done' })
+      expect(bodies[1]).toContain(word)
+      expect(bodies[1]).not.toContain('駅前')
+    }
+    w.add(me.event(10000, '', [['p', yui.pk]]))
+    seen.add('messages')
+    bodies = []
+    open({ app: 'messages', kind: 'person', id: yui.pk })
+    replies = [screen, { text: '見られません。' }]
+    await agent.prompt('これを入れて')
+    expect(bodies[1]).toContain('ブロックした人')
+    expect(bodies[1]).not.toContain('駅前')
+  })
+
+  it('隅の小窓でなければ、この頼み方は道具にも決まりにもない', async () => {
+    start('openai')
+    expect(JSON.stringify(TOOLS)).not.toContain(SCREEN)
+    expect(rules()).not.toContain(SCREEN)
+    expect(await agent.gate('look', { app: SCREEN })).toBe('そのアプリはありません。')
+  })
 })

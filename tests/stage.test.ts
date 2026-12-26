@@ -38,6 +38,7 @@ vi.mock('../src/lib/agent', () => ({
   Agent: class {
     stop() {}
     clear() {}
+    appOf = (a: { name: string; args: { app?: string } }) => (a.name === 'look' ? a.args.app : null)
     planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。', body: 'やあ<b>', yes: '投稿', ask: '投稿しますか？', ...fake.plan } : null)
     prompt = async (t: string) => (fake.prompts.push(t), fake.results.shift())
     answer = async (id: string, yes: boolean) => (fake.answers.push([id, yes]), fake.results.shift())

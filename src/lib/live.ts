@@ -26,13 +26,13 @@ const READ_START_MS = 6_000
 /** 声が鳴っているとみなす大きさ（0〜1） */
 const LOUD = 0.006
 
-export function liveRules(now = new Date()): string {
+export function liveRules(now = new Date(), screen = false): string {
   return `あなたは「ゴースト」。Nostrのアプリの家族「@twig」の、声の話し相手です。日本語の話しことばで、短く自然に話します。さえぎられたら、話すのをやめて聞きます。
 任せるとき：
 - 連絡先、メッセージ、ポスト、リレー、カレンダー、写真、招待状、絵文字のことを聞かれたとき。
 - 「〇〇の話をまとめて」のように、ある話題の投稿を探すように頼まれたとき。
 - 送る、投稿する、足す、変える、消すを頼まれたとき。前の頼みを直されたとき。文を考えてと頼まれたとき。
-- 本人が言い終わってから任せる。
+${screen ? '- 「これを入れて」「この人に返事して」「この投稿は？」のように、画面のものを指して言われたとき。画面は任せた先で見られるので、何のことか聞き返さず、すぐ任せる。\n' : ''}- 本人が言い終わってから任せる。
 任せないとき：あいさつや雑談など、アプリを見なくても答えられるとき。
 守ること：
 - 任せたことは、結果が届くまで推測しない。結果にないことを足さない。「しました」は、結果にそう書いてあるときだけ言う。
@@ -43,10 +43,10 @@ export function liveRules(now = new Date()): string {
 }
 
 /** 会話の始め方。キーはここに入れない（flow.key）。 */
-export function liveSession(now = new Date()) {
+export function liveSession(now = new Date(), screen = false) {
   return {
     model: LIVE_MODEL,
-    instructions: liveRules(now),
+    instructions: liveRules(now, screen),
     delegation: { type: 'client' },
     audio: { output: { voice: VOICE } },
     store: false,
@@ -176,8 +176,8 @@ export class Live {
   constructor(
     private readonly connect: Connect,
     private readonly hooks: LiveHooks,
-    /** つながるまでに話したことも渡す（隅の小窓） */
-    private readonly keepEarly = false,
+    /** 隅の小窓。つながるまでに話したことも渡し、開いている画面のことも任せてもらう */
+    private readonly corner = false,
   ) {}
 
   /** マイクを開いてつなぐ。料金は、つないだときから始まる。 */
@@ -204,7 +204,7 @@ export class Live {
     const track = stream.getAudioTracks()[0]!
     track.addEventListener('ended', () => this.finish('lost'))
     const pc = (this.pc = new RTCPeerConnection())
-    if (this.keepEarly) {
+    if (this.corner) {
       this.early = await early(sharedAudio(), stream)
       this.check()
       if (this.early) this.hooks.ready?.()
@@ -224,7 +224,7 @@ export class Live {
     await pc.setLocalDescription(await pc.createOffer())
     await Promise.race([gathered(pc), wait(2_000)])
     this.check()
-    const answer = await this.connect(pc.localDescription!.sdp, liveSession(), this.abort.signal)
+    const answer = await this.connect(pc.localDescription!.sdp, liveSession(new Date(), this.corner), this.abort.signal)
     this.check()
     await pc.setRemoteDescription({ type: 'answer', sdp: answer })
     const inTime = await Promise.race([started.then(() => true), wait(START_MS).then(() => false)])
