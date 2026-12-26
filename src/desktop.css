@@ -65,8 +65,8 @@
     }
   }
 
-  /* ── 舞台：線を横に寝かせる。線の上の左にAIの字幕、線の下の真ん中に確認、右に自分の字幕。
-     名前は線のそばに置き、字幕は線から離れるほうへ伸びる。針は字のない側に出る ── */
+  /* ── 舞台：線を横に寝かせる。線の上の左にAIの字幕、線の下の真ん中に確認、右に自分の字幕。3つは同じ幅の列。
+     名前は線のそばに置き、長い字は横ではなく、線から離れるほうへ伸びる。針は字のない側に出る ── */
 
   html[data-desk='three'] :is(.who, .sub) {
     top: auto;
@@ -76,7 +76,8 @@
     transform: none;
   }
   html[data-desk='three'] .sub {
-    line-height: var(--across-leading);
+    width: var(--across-col);
+    font: var(--text-across);
   }
   html[data-desk='three'] .who-ai {
     bottom: calc(100% - var(--line-across) + var(--gap-xl));
@@ -84,7 +85,6 @@
   /* 入りきらない分は、線から遠い端で薄く消える。消えるところは余白の分だけなので、短い字幕には掛からない */
   html[data-desk='three'] .sub-ai {
     bottom: calc(100% - var(--line-across) + var(--gap-xl) + 1rem + var(--gap-sm));
-    width: min(var(--across-ai), var(--across-max));
     max-height: calc(var(--line-across) - var(--gap-xl) - 1rem - var(--gap-sm) - var(--gap-lg));
     padding-top: var(--gap-xl);
     mask-image: linear-gradient(to bottom, transparent, var(--bg-paper) var(--gap-xl));
@@ -97,22 +97,21 @@
     display: block;
   }
   html[data-desk='three'] :is(.who-you, .sub-you) {
-    left: calc(100% - var(--across-edge) - var(--across-you));
+    left: calc(100% - var(--across-edge) - var(--across-col));
   }
   html[data-desk='three'] .who-you {
     top: calc(var(--line-across) + var(--gap-xl));
   }
   html[data-desk='three'] .sub-you {
     top: calc(var(--line-across) + var(--gap-xl) + 1rem + var(--gap-sm));
-    width: var(--across-you);
     max-height: calc(100% - var(--line-across) - var(--gap-xl) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
     padding-bottom: var(--gap-xl);
     mask-image: linear-gradient(to top, transparent, var(--bg-paper) var(--gap-xl));
   }
   html[data-desk='three'] .pick {
     top: calc(var(--line-across) + var(--gap-xl));
-    left: calc(100% - 2 * var(--across-edge) - var(--across-you) - var(--across-mid));
-    width: min(var(--across-mid), var(--across-max));
+    left: calc(50% - var(--across-col) / 2);
+    width: var(--across-col);
     max-height: calc(100% - var(--line-across) - 2 * var(--gap-xl));
     transform: none;
     scrollbar-width: thin;
@@ -124,7 +123,7 @@
   }
   html[data-desk='three'] .pick .body {
     margin-top: var(--gap-sm);
-    line-height: var(--across-leading);
+    font: var(--text-across);
   }
   /* 本文とボタンのあいだを空ける。長い本文は、ボタンの手前で薄く消える */
   html[data-desk='three'] .choices {
@@ -138,11 +137,23 @@
     background: linear-gradient(to top, var(--stage-pick), transparent);
     pointer-events: none;
   }
+  /* 段落の切れ目で終わると、全部に見えてしまうため */
+  html[data-desk='three'] .pick[data-more] .choices::after {
+    content: '続きがあります';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    font: var(--text-label);
+    line-height: var(--hit-min);
+    color: var(--label-secondary);
+    pointer-events: none;
+  }
   html[data-desk='three'] .apps {
     top: auto;
-    right: calc(var(--across-edge) + var(--across-you));
-    bottom: calc(100% - var(--line-across) + 2 * var(--gap-xl));
-    left: calc(2 * var(--across-edge) + var(--across-ai));
+    right: auto;
+    bottom: calc(100% - var(--line-across) + var(--gap-xl) + 1rem);
+    left: calc(50% - var(--across-col) / 2);
+    width: var(--across-col);
     transform: none;
     display: flex;
     flex-wrap: wrap;

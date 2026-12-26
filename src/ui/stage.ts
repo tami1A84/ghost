@@ -150,6 +150,12 @@ export function stage(me: string, onSignedOut: () => void) {
   /** 直前に足した・変えた予定を、iPhone のカレンダーに入れるリンク。確認が出ているあいだは隠れる（app.css） */
   const calendar = h('div', { class: 'cal' })
   const side = h('div', { class: 'pick' }, pick, calendar)
+  // 下に続きがある印。広いウインドウで「続きがあります」と出す（desktop.css）。読み残したまま決めないように
+  const markMore = () => side.toggleAttribute('data-more', side.scrollHeight - side.scrollTop - side.clientHeight > 4)
+  side.addEventListener('scroll', markMore, { passive: true })
+  const sizes = new ResizeObserver(markMore)
+  sizes.observe(side)
+  sizes.observe(pick)
   const settings = button({ class: 'corner corner-left' }, '設定')
   const toText = button({ class: 'corner corner-right', title: tip('文字で話しかける', '/') }, '文字')
   const words = h('input', { type: 'text', placeholder: '話しかける', 'aria-label': '話しかける', autocomplete: 'off', enterkeyhint: 'send' })

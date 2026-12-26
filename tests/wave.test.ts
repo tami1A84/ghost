@@ -3,7 +3,7 @@
 // @ts-expect-error Node の型は入れていない（テストでファイルを1つ読むだけ）
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ACROSS, Wave, type Mood } from '../src/ui/wave'
+import { ACROSS, Wave, acrossEdge, type Mood } from '../src/ui/wave'
 
 let frame: FrameRequestCallback | null = null
 let points: [number, number][] = []
@@ -55,7 +55,7 @@ it('広いウインドウでは横に寝て、針は字のない側に出る（A
   expect(least(ai.map((p) => p[0]))).toBeLessThan(1366 * 0.05)
   expect(most(ai.map((p) => p[0]))).toBeGreaterThan(1366 * 0.95)
   expect(most(ai.map((p) => p[1]))).toBeGreaterThan(line + 10)
-  const turn = 1366 * (ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge))
+  const turn = acrossEdge(1366) + ACROSS.turn * (1366 - 2 * acrossEdge(1366))
   expect(most(ai.filter((p) => p[0] > turn).map((p) => p[1]))).toBe(line)
   const you = drawn('three', 'listening')
   expect(least(you.map((p) => p[1]))).toBeLessThan(line - 10)
@@ -63,9 +63,13 @@ it('広いウインドウでは横に寝て、針は字のない側に出る（A
 
 it('線の位置は、字の位置（tokens.css）と合っている', () => {
   const css = readFileSync('.ghost/materials/tokens.css', 'utf8')
-  const percent = (name: string) => Number(new RegExp(`${name}: ([\\d.]+)%`).exec(css)?.[1]) / 100
-  expect(percent('--line-across')).toBe(ACROSS.y)
-  expect(percent('--across-edge')).toBe(ACROSS.edge)
+  expect(css).toContain(`--line-across: ${ACROSS.y * 100}%;`)
+  expect(css).toContain(`--across-edge: max(${ACROSS.edge * 100}%, (100% - ${ACROSS.frame}px) / 2);`)
+  expect(css).toContain('--across-col: min(24rem, (100% - 2 * var(--across-edge)) / 3 - var(--gap-xl));')
   // 下に出る針は、真ん中の確認の手前まで
-  expect(ACROSS.edge + ACROSS.turn * (1 - 2 * ACROSS.edge)).toBeLessThan(1 - 2 * ACROSS.edge - percent('--across-you') - percent('--across-mid'))
+  for (const w of [1024, 1366, 1920, 2560]) {
+    const edge = acrossEdge(w)
+    const col = Math.min(24 * 16, (w - 2 * edge) / 3 - 24)
+    expect(edge + ACROSS.turn * (w - 2 * edge)).toBeLessThan(w / 2 - col / 2)
+  }
 })

@@ -89,14 +89,11 @@
 
   /* ── パソコンの画面（foundation.desktop） ── */
   --dialog: 28rem;              /* 中央に出すシートの幅 */
-  /* 線を横に寝かせた舞台（幅 64em 以上）。--line-across と --across-edge は src/ui/wave.ts と同じ値 */
+  /* 線を横に寝かせた舞台（幅 64em 以上）。--line-across と --across-edge は src/ui/wave.ts の ACROSS と同じ値 */
   --line-across: 50%;           /* 線の高さ */
-  --across-edge: 3%;            /* 線と列の、左右の端 */
-  --across-ai: 48%;             /* 線の上、左のAIの字幕の幅 */
-  --across-mid: 41%;            /* 線の下、真ん中の確認の幅 */
-  --across-you: 22%;            /* 線の下、右の自分の字幕の幅 */
-  --across-max: 42rem;          /* 1行が長くなりすぎない幅 */
-  --across-leading: 1.8;        /* 字幕と確認の行の高さ。長い文でも詰まらせない */
+  --across-edge: max(3%, (100% - 1440px) / 2); /* 線と列の、左右の端。大きな画面では真ん中に集める */
+  --across-col: min(24rem, (100% - 2 * var(--across-edge)) / 3 - var(--gap-xl)); /* AI、確認、自分の3つの列。同じ幅で、1行は24字まで */
+  --text-across: 400 1rem/1.7 var(--font-ui);  /* 3つの列の字 */
 
   /* ── モーション ───────────────────────────── */
   --dur-fast: 120ms;

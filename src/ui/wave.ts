@@ -10,8 +10,10 @@ export type Mood = 'idle' | 'listening' | 'thinking' | 'speaking'
 /** 線を分ける数。横に寝かせると長くなるので、倍に分けて、針の細さと広がりを縦のときとそろえる */
 const N = 360
 const FINE = 2
-/** 横に寝かせた線。y と edge は tokens.css の --line-across、--across-edge と同じ値。turn より左では針が下に出る（真ん中の確認にかからない所まで） */
-export const ACROSS = { y: 0.5, edge: 0.03, turn: 0.29 }
+/** 横に寝かせた線。y は tokens.css の --line-across、edge と frame は --across-edge と同じ値。turn より左では針が下に出る（真ん中の確認にかからない所まで） */
+export const ACROSS = { y: 0.5, edge: 0.03, frame: 1440, turn: 0.33 }
+/** 横に寝かせた線の、左右の余白 */
+export const acrossEdge = (width: number) => Math.max(width * ACROSS.edge, (width - ACROSS.frame) / 2)
 const AI = 0.13
 const YOU = 0.85
 
@@ -168,8 +170,8 @@ export class Wave {
     const n = across ? N * FINE : N
     // 線そのものの位置と、線に沿った始まりと刻み
     const base = Math.floor(across ? this.h * ACROSS.y : this.w / 2) + 0.5
-    const start = across ? this.w * ACROSS.edge : this.h * 0.09
-    const step = (across ? this.w * (1 - 2 * ACROSS.edge) : this.h * 0.81) / (n - 1)
+    const start = across ? acrossEdge(this.w) : this.h * 0.09
+    const step = (across ? this.w - 2 * start : this.h * 0.81) / (n - 1)
     const reach = across ? Math.min(72, this.h * 0.11) : Math.min(46, Math.max(28, this.w * 0.036))
     let px = across ? start : base
     let py = across ? base : start
