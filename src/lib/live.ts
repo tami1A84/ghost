@@ -4,6 +4,7 @@
 
 import { VOICE } from './ai'
 import { dateWithWeekday, todayKey } from './dates'
+import { early, type Early } from './early'
 import { sameWords, type Spoken } from './read'
 import { audioSession, sharedAudio } from './voice'
 
@@ -122,6 +123,8 @@ export type LiveEnd = 'end' | 'quiet' | 'long' | 'lost'
 export interface LiveHooks {
   heard(text: string): void
   said(text: string): void
+  /** つながる前だが、もう話してよい。言ったことは取っておいて、つながったら渡す（early のときだけ） */
+  ready?(): void
   /** 任された。talk は、そこまでの会話 */
   asked(id: string, talk: string): void
   sound(freq: Uint8Array): void
@@ -146,6 +149,8 @@ export class Live {
   paused = false
   private pc: RTCPeerConnection | null = null
   private sender: RTCRtpSender | null = null
+  /** つながるまでのことばを取っておくところ。使わないときは null */
+  private early: Early | null = null
   private channel: RTCDataChannel | null = null
   private readonly out = new Audio()
   private readonly talk = new Talk()
@@ -171,6 +176,8 @@ export class Live {
   constructor(
     private readonly connect: Connect,
     private readonly hooks: LiveHooks,
+    /** つながるまでに話したことも渡す（隅の小窓） */
+    private readonly keepEarly = false,
   ) {}
 
   /** マイクを開いてつなぐ。料金は、つないだときから始まる。 */
@@ -197,7 +204,12 @@ export class Live {
     const track = stream.getAudioTracks()[0]!
     track.addEventListener('ended', () => this.finish('lost'))
     const pc = (this.pc = new RTCPeerConnection())
-    this.sender = pc.addTrack(track, stream)
+    if (this.keepEarly) {
+      this.early = await early(sharedAudio(), stream)
+      this.check()
+      if (this.early) this.hooks.ready?.()
+    }
+    this.sender = pc.addTrack(this.mic(), stream)
     const channel = (this.channel = pc.createDataChannel('oai-events'))
     channel.addEventListener('message', (e) => this.receive(e.data))
     channel.addEventListener('close', () => this.finish('lost'))
@@ -219,7 +231,13 @@ export class Live {
     this.check()
     if (!inTime) throw new Error('not started')
     this.began = this.active = Date.now()
+    this.early?.open()
     this.watch(stream)
+  }
+
+  /** GPT-Live に渡すマイク */
+  private mic(): MediaStreamTrack {
+    return this.early?.track ?? this.stream!.getAudioTracks()[0]!
   }
 
   private check() {
@@ -454,7 +472,9 @@ export class Live {
     await this.calm(2_000)
     if (this.over) return
     try {
-      await this.sender?.replaceTrack(this.stream!.getAudioTracks()[0]!)
+      // 確認のあいだに言ったことは渡さない
+      this.early?.clear()
+      await this.sender?.replaceTrack(this.mic())
     } catch {
       return this.finish('lost')
     }
@@ -476,6 +496,7 @@ export class Live {
     this.abort.abort()
     this.timers.forEach(clearInterval)
     this.stream?.getTracks().forEach((t) => t.stop())
+    this.early?.close()
     this.out.pause()
     audioSession('playback')
     if (running) {
@@ -493,6 +514,7 @@ export class Live {
     this.over = true
     this.timers.forEach(clearInterval)
     this.stream?.getTracks().forEach((t) => t.stop())
+    this.early?.close()
     this.out.srcObject = null
     this.pc?.close()
   }

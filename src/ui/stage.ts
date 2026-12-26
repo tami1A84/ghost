@@ -41,6 +41,7 @@ const SAY = {
   empty: 'うまく答えられませんでした。もう一度お試しください。',
   stopped: 'やめました。',
   live: '話しかけてください。押すと終わります。',
+  ready: 'はい、なんでしょう。',
   noLive: 'GPT-Liveにつながらないので、1回ずつ聞きます。',
   calendar: 'iPhoneのカレンダーに追加',
   making: 'カレンダーに入れる準備をしています…',
@@ -482,11 +483,18 @@ export function stage(me: string, onSignedOut: () => void) {
           if (live === mine && !mine.held && mood === 'speaking') setMood(working ? 'thinking' : 'listening')
         }, 900)
       },
+      ready: () => {
+        if (live !== mine) return
+        textAi.textContent = SAY.ready
+        ownWords = true
+        you.textContent = SAY.live
+        setMood('listening')
+      },
       asked: (id, talk) => live === mine && delegated(id, talk),
       sound: (f) => live === mine && mood === 'listening' && wave.hear(f),
       busy: () => working || (mine.held && mood !== 'idle'),
       ended: (why) => live === mine && dropped(why),
-    })
+    }, corner)
     live = mine
     setMood('thinking')
     try {
@@ -503,7 +511,7 @@ export function stage(me: string, onSignedOut: () => void) {
       note(SAY.noLive)
       return heard
     }
-    if (live !== mine) return
+    if (live !== mine || who) return
     you.textContent = SAY.live
     setMood('listening')
   }
