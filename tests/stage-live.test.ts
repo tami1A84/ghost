@@ -73,6 +73,7 @@ vi.mock('../src/lib/live', () => {
     },
   }
 })
+vi.mock('../src/lib/here', () => ({ Here: class { open = () => {}; rest = () => {}; close = () => {}; find = async () => null } }))
 vi.mock('../src/lib/ai', async (orig) => ({
   ...(await orig<typeof import('../src/lib/ai')>()),
   hasAccess: () => true, openAccess: async () => (fake.opens++, await fake.opened, { company: fake.company, model: 'm', key: 'sk-x' }), transcribe: async () => fake.heard,
@@ -83,6 +84,7 @@ vi.mock('../src/lib/agent', () => ({
       fake.stops++
     }
     clear() {}
+    appOf = (a: { name: string; args: { app?: string } }) => (a.name === 'look' ? a.args.app : null)
     planOf = (a: { name: string }) => (a.name === 'post' ? { head: 'ポストに投稿。', body: 'やあ', yes: '投稿', ask: '投稿しますか？', ...fake.plan } : null)
     prompt = async (t: string) => (fake.prompts.push(t), await fake.results.shift())
     answer = async (id: string, yes: boolean) => (fake.answers.push([id, yes]), await fake.results.shift())

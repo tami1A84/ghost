@@ -9,6 +9,7 @@ import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, startLive, tra
 import { cornerKey, isCorner, showCorner } from '../lib/corner'
 import { tip } from '../lib/desk'
 import { button, h, replaceChildren } from '../lib/dom'
+import { Here } from '../lib/here'
 import { Live, MicError, type LiveEnd } from '../lib/live'
 import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
@@ -116,6 +117,8 @@ export function stage(me: string, onSignedOut: () => void) {
   const corner = isCorner()
   /** パスキーやキーの入力を待っている */
   let opening = false
+  /** 呼ばれる直前に開いていた @twig の画面をたずねる。隅の小窓でだけ */
+  const here = corner ? new Here(me, () => opening || !!document.querySelector('dialog[open]')) : null
   /** この舞台を離れた（サインアウト） */
   let left = false
   /** 直前の仕事。重ねて動かさない */
@@ -215,7 +218,7 @@ export function stage(me: string, onSignedOut: () => void) {
     apps.append(h('span', { 'data-app': id }, APPS[id].name, h('img', { src: `/apps/${APPS[id].icon}.webp`, alt: '', width: 44, height: 44 })))
   }
 
-  const appOf = (ask: Ask) => (ask.name === 'look' ? (ask.args.app as AppId) : null)
+  const appOf = (ask: Ask) => agent?.appOf(ask) ?? null
   const queryOf = (ask: Ask) => (ask.args.app === 'posts' && ask.args.view === 'search' ? searchWords(ask.args.query) : '')
 
   /** 確認。1つずつ出す。note は、ボタンの上に足す1文。 */
@@ -617,7 +620,8 @@ export function stage(me: string, onSignedOut: () => void) {
       showApp(app)
       // 黙って送らない。探す言葉を画面に出す
       if (query) note(`検索リレーで探した言葉：「${query}」`)
-    } })
+    }, ...(here ? { here: () => here.find() } : {}) })
+    here?.open()
     // 鍵を開いたついでに、ブロックの一覧も開いておく（あとで Face ID を求めないため）
     void twig.blocked().catch(() => {})
   }
@@ -784,6 +788,7 @@ export function stage(me: string, onSignedOut: () => void) {
       if (!bar.hidden) closeText.click()
       return void talk()
     }
+    here?.rest()
     stop()
     if (asks.length) agent?.stop()
     asks = []
@@ -801,6 +806,7 @@ export function stage(me: string, onSignedOut: () => void) {
     left = true
     stop()
     dropAgent()
+    here?.close()
     wave.destroy()
     document.removeEventListener('visibilitychange', onHide)
     document.removeEventListener('keydown', onKey)

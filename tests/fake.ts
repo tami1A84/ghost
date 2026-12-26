@@ -42,7 +42,7 @@ export function world(me: Person, events: Event[]) {
     warm: () => warm,
     now: () => NOW,
   }
-  return { io, sent, fail: () => (ok = false), offline: () => (up = false), cool: () => (warm = false) }
+  return { io, sent, add: (e: Event) => events.push(e), fail: () => (ok = false), offline: () => (up = false), cool: () => (warm = false) }
 }
 
 /** 絵を描くところと、画像の置き場所のにせもの。 */
