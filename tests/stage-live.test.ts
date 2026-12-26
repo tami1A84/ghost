@@ -5,11 +5,14 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   results: [] as unknown[], prompts: [] as string[], answers: [] as [string, boolean][], spoken: [] as string[], log: [] as string[],
   heard: null as string | null, ears: 0, company: 'openai', fail: null as unknown, plan: {} as object, stops: 0, say: 'end', recites: [] as string[], read: [] as string[], streams: [] as unknown[],
-  opens: 0, opened: null as Promise<void> | null,
+  held: [] as string[], opens: 0, opened: null as Promise<void> | null,
 }))
 type Hooks = import('../src/lib/live').LiveHooks
 let live: { paused: boolean; hooks: Hooks; alive: boolean; held: boolean; told: [string | null, string][]; stream: object; ends: number; keepEarly: boolean }
-vi.mock('../src/lib/keys', () => ({ keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null }))
+vi.mock('../src/lib/keys', () => ({
+  keys: {}, sign: async () => ({}), signOut: () => {}, currentPubkey: () => ME, backupCurrent: () => null,
+  hold: () => fake.held.push('開けておく'), letGo: () => fake.held.push('捨てる'), unguarded: () => fake.held.push('いつもどおり'), isHeld: () => false, watchHeld: () => {},
+}))
 vi.mock('../src/lib/relays', () => ({ AGGREGATORS: ['wss://a.example'], pool: { ensureRelay: async () => {} }, query: async () => [], publish: async () => [] }))
 vi.mock('../src/lib/picture', () => ({ painter: {}, put: async () => '' }))
 vi.mock('../src/lib/unlock', () => ({ isWarm: () => true, unlock: async () => {}, selfEncrypt: async (t: string) => t, selfDecrypt: async (t: string) => t }))
@@ -304,8 +307,8 @@ it('確認のあいだ、広いウインドウの字幕は結びの一言だけ�
 })
 
 // ── 隅の小窓（src/lib/corner.ts） ──
-const signal = async (shiftKey = false) => {
-  const e = new KeyboardEvent('keydown', { code: 'Pause', key: 'Pause', shiftKey, bubbles: true, cancelable: true })
+const signal = async (shiftKey = false, more: { altKey?: boolean; ctrlKey?: boolean } = {}) => {
+  const e = new KeyboardEvent('keydown', { code: 'Pause', key: 'Pause', shiftKey, ...more, bubbles: true, cancelable: true })
   Object.defineProperty(e, 'isTrusted', { value: true })
   document.dispatchEvent(e)
   await wait()
@@ -384,6 +387,22 @@ it('隅の小窓：鍵の確認の途中で終えても、済んだ確認はむ�
     } finally {
       fake.opened = null
     }
+  }))
+it('隅の小窓：鍵を開けておくのは、ロックを見張っている印が付いて呼ばれたときだけ。ロックすると、終えて捨てる', () =>
+  corner(async () => {
+    fake.held = []
+    await signal()
+    await signal(true)
+    expect(fake.held).toEqual(['いつもどおり'])
+    fake.held = []
+    await signal(false, { ctrlKey: true, altKey: true })
+    expect([fake.held, live.alive]).toEqual([['捨てる', '開けておく'], true])
+    fake.held = []
+    await signal(true, { altKey: true })
+    expect([fake.held, live.alive, document.title]).toEqual([['捨てる'], false, 'ゴースト・待機'])
+    fake.held = []
+    await signal(false, { ctrlKey: true })
+    expect([fake.held, live.alive]).toEqual([['開けておく'], true])
   }))
 it('隅の小窓でないときは、合図のキーに応えず、題も変えない', async () => {
   document.title = 'ゴースト'

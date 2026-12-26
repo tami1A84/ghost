@@ -30,7 +30,7 @@ export function passkeyHostAllowed(host = location.hostname): boolean {
 }
 
 export const keys = new NosskeyManager({
-  cacheOptions: { enabled: true, timeoutMs: 60 * 1000 },
+  cacheOptions: { enabled: true, timeoutMs: 60_000 },
   storageOptions: { enabled: true },
   prfOptions: {
     rpId: rpIdFor(location.hostname),
@@ -39,6 +39,82 @@ export const keys = new NosskeyManager({
     requireResidentKey: true,
   },
 })
+
+// ── ロックまで鍵を開けておく（隅の小窓だけ。オーナーの決定、2026-12-26「ロックまで1回にして」） ──
+// 鍵は SDK のキャッシュ（メモリー）の中だけ。ディスクには残さない。
+// 開けておくのは、ロックを見張っているとダチョウが知らせてきたあいだだけ。知らせがなければ、いつもの60秒（corner.ts）。
+
+const CACHE_MS = 60_000
+/** ロックの知らせがなくても、ここで捨てる */
+const HOLD_MS = 12 * 3_600_000
+/** スリープを見つけるために、時計を見る間隔 */
+const LOOK_MS = 30_000
+
+let holding = false
+let warmUntil = 0
+/** スリープのあいだ、performance.now() は進まず、Date.now() は進む。その差 */
+let drift = 0
+let lookedAt = 0
+let looking: ReturnType<typeof setInterval> | undefined
+let onHeld: () => void = () => {}
+
+const now = () => ({ wall: Date.now(), drift: Date.now() - performance.now() })
+
+/** 鍵を捨てる。SDK は、持っていた鍵を0で消す。 */
+function drop() {
+  keys.clearAllCachedKeys()
+  warmUntil = 0
+}
+/** スリープしていたか、長く止まっていたら、鍵を捨てて、いつもの60秒に戻す。時計が戻ったときも同じ。 */
+function look() {
+  if (!holding) return
+  const t = now()
+  if (Math.abs(t.drift - drift) > 15_000 || Math.abs(t.wall - lookedAt) > 5 * 60_000) return letGo()
+  lookedAt = t.wall
+  if (warmUntil && t.wall >= warmUntil) (drop(), onHeld())
+}
+/** 開けておく。もう開けていれば、そのまま。 */
+export function hold() {
+  look()
+  if (holding) return
+  // 時間を変えると、SDK は前の鍵を捨てる
+  keys.setCacheOptions({ enabled: true, timeoutMs: HOLD_MS })
+  warmUntil = 0
+  holding = true
+  const t = now()
+  drift = t.drift
+  lookedAt = t.wall
+  looking = setInterval(look, LOOK_MS)
+  onHeld()
+}
+/** 鍵をすぐ捨てて、いつもの60秒に戻す。確認の途中でも、そのあと開いた鍵は60秒で消える。 */
+export function letGo() {
+  clearInterval(looking)
+  holding = false
+  drop()
+  keys.setCacheOptions({ enabled: true, timeoutMs: CACHE_MS })
+  onHeld()
+}
+/** 見張りのない「呼ぶ」。開けておいた鍵があれば捨てる。 */
+export const unguarded = () => void (holding && letGo())
+/** ロックまで開けておく鍵を、いま持っているか */
+export const isHeld = () => holding && isWarm()
+/** 持っているかが変わったら知らせる */
+export const watchHeld = (fn: () => void) => void (onHeld = fn)
+
+/** 鍵がキャッシュにある見込みか（SDK のキャッシュより少し短く見る） */
+export function isWarm(): boolean {
+  look()
+  return Date.now() < warmUntil
+}
+/** 鍵を使えたあとに呼ぶ。SDK のキャッシュは、開いたときから数えるので、開けておくあいだは延ばさない。 */
+export function markWarm() {
+  if (!holding) warmUntil = Date.now() + 50_000
+  else if (!isWarm()) {
+    warmUntil = Date.now() + HOLD_MS - 60_000
+    onHeld()
+  }
+}
 
 /**
  * 起動時の確認は getClientCapabilities()。isPrfSupported() は使わない。
@@ -72,6 +148,7 @@ let opening: Promise<unknown> | null = null
 export async function openOwn(payload: string): Promise<string> {
   const me = currentPubkey()
   if (!me) throw new Error('no key')
+  look()
   const running = payload.includes('?iv=') ? keys.nip04Decrypt(me, payload) : keys.nip44Decrypt(me, payload)
   const done = running.catch(() => {})
   opening = done
@@ -84,6 +161,7 @@ export async function openOwn(payload: string): Promise<string> {
 /** 署名（Face IDで確認）。作者が自分の鍵と違えば受け取らない。 */
 export async function sign(template: EventTemplate): Promise<Event> {
   if (opening) await opening
+  look()
   const me = currentPubkey()
   if (!me) throw new Error('no key')
   const signed = (await keys.signEvent({ ...template, pubkey: me })) as Event
@@ -177,4 +255,5 @@ export function backupCurrent(): NostrKeyInfo | null {
 /** サインアウト：clearCurrentKeyInfo()。clearStoredKeyInfo() は使わない。 */
 export function signOut() {
   keys.clearCurrentKeyInfo()
+  letGo()
 }
