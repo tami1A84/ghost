@@ -16,6 +16,11 @@ Face IDを求めるのは、AIのキーを開くとき、メッセージを開�
 - 初回の画面のアイコンは、地が黒いので、白い地を抜いた粘土の板（`public/icons/welcome.webp`）。形は粘土のまま、角丸は付けない。
 - 起動時の確認は `getClientCapabilities()`。`extension:prf` が `false` のときだけ使えない扱いにする（`foundation.family`）。`isPrfSupported()` は使わない。
 - `userVerification: 'required'`、`residentKey: 'required'`、SDKのキャッシュは有効で60秒。
+- 例外は隅の小窓（`/corner`）だけ：画面をロックするまで、鍵を開けたままにする（オーナーの決定、2026-12-26「ロックまで1回にして」）。`src/lib/keys.ts` の `hold()`。大きい画面と iPhone は60秒のまま。
+  - 鍵は SDK のキャッシュ（メモリー）の中だけ。ディスクには残さない。
+  - 開けておくのは、ダチョウがロックを見張っている印を付けて呼んだときだけ。印がなければ60秒。
+  - 捨てるとき：ロックの知らせ、スリープ（止まる時計と壁の時計の差で気づく）、見張りの切れ目、サインアウト、長くても12時間。迷ったら捨てて、もう一度求める。
+  - 省くのはパスキーだけ。投稿や送るときの確認と「はい」は残す（`flow.act`）。
 - 置き場所は `ghost.atwig.xyz`（@twig の `foundation.newapps`）。パスキーの rpId は `atwig.xyz`（家族で共通）。
   パスキーを作れるのは `ghost.atwig.xyz` と `localhost`、ビルドの環境変数 `VITE_PASSKEY_HOSTS` で足した場所だけ。
 - 署名は SDK の `signEvent`。秘密鍵をアプリのコードへ取り出さない。署名したイベントの作者が自分の鍵と違えば使わない。

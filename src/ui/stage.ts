@@ -14,7 +14,7 @@ import { painter, put } from '../lib/picture'
 import { ask as askRelays } from '../lib/reach'
 import { hush as hushReader, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
-import { keys, openOwn, sign, signOut } from '../lib/keys'
+import { hold, isHeld, keys, letGo, openOwn, sign, signOut, unguarded, watchHeld } from '../lib/keys'
 import { See } from '../lib/see'
 import { actionFor } from '../lib/shortcuts'
 import { APPS, searchWords, Twig, type AppId } from '../lib/twig'
@@ -191,7 +191,7 @@ export function stage(me: string, onSignedOut: () => void) {
   }
   /** 隅の小窓のとき、いまの様子を知らせる。 */
   function tell() {
-    if (corner) showCorner(opening || !bar.hidden ? 'open' : asks.length ? 'ask' : mood)
+    if (corner) showCorner(opening || !bar.hidden ? 'open' : asks.length ? 'ask' : mood, isHeld())
   }
   const idleText = () => (hasAccess(me) ? SAY.idle : SAY.key)
   function rest(message?: string) {
@@ -777,7 +777,9 @@ export function stage(me: string, onSignedOut: () => void) {
     const sent = cornerKey(e)
     if (!sent) return
     e.preventDefault()
-    if (sent === 'call') {
+    if (sent.what === 'lock' || sent.fresh) letGo()
+    if (sent.what === 'call') {
+      sent.guarded ? hold() : unguarded()
       if (mood !== 'idle' || live || opening) return
       if (!bar.hidden) closeText.click()
       return void talk()
@@ -791,7 +793,10 @@ export function stage(me: string, onSignedOut: () => void) {
     document.querySelector<HTMLDialogElement>('dialog[open]')?.close()
     rest()
   }
-  if (corner) document.addEventListener('keydown', onCorner)
+  if (corner) {
+    document.addEventListener('keydown', onCorner)
+    watchHeld(tell)
+  }
   function leave() {
     left = true
     stop()

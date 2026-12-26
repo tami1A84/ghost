@@ -10,16 +10,23 @@ describe('隅の小窓', () => {
   })
 
   it('本物の Pause だけに応え、Shift が付けば終える', () => {
-    const key = { code: 'Pause', shiftKey: false, isTrusted: true, repeat: false }
-    expect(cornerKey(key)).toBe('call')
-    expect(cornerKey({ ...key, shiftKey: true })).toBe('end')
+    const key = { code: 'Pause', shiftKey: false, altKey: false, ctrlKey: false, isTrusted: true, repeat: false }
+    expect(cornerKey(key)).toEqual({ what: 'call', guarded: false, fresh: false })
+    expect(cornerKey({ ...key, ctrlKey: true })).toEqual({ what: 'call', guarded: true, fresh: false })
+    expect(cornerKey({ ...key, ctrlKey: true, altKey: true })).toEqual({ what: 'call', guarded: true, fresh: true })
+    expect(cornerKey({ ...key, shiftKey: true })!.what).toBe('end')
+    expect(cornerKey({ ...key, shiftKey: true, altKey: true })!.what).toBe('lock')
     for (const other of [{ isTrusted: false }, { repeat: true }, { code: 'Enter' }]) expect(cornerKey({ ...key, ...other })).toBeNull()
   })
 
   it('題は、様子の1語だけ（-twig-pulgin の Service.qml と同じ言葉）', () => {
-    expect((['idle', 'listening', 'thinking', 'speaking', 'ask', 'open'] as const).map(cornerTitle)).toEqual([
+    expect((['idle', 'listening', 'thinking', 'speaking', 'ask', 'open'] as const).map((s) => cornerTitle(s))).toEqual([
       'ゴースト・待機', 'ゴースト・聞いています', 'ゴースト・考えています', 'ゴースト・話しています', 'ゴースト・確認', 'ゴースト・操作',
     ])
+  })
+
+  it('鍵を開けて持っているあいだだけ、題の終わりに印が付く', () => {
+    expect(cornerTitle('idle', true)).toBe('ゴースト・待機 鍵')
   })
 
   it('/corner は、同じ index.html を返す', () => {

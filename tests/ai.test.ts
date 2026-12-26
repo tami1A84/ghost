@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('../src/lib/keys', () => ({
+vi.mock('../src/lib/keys', () => ({ isWarm: () => false, markWarm: () => {},
   currentPubkey: () => 'me',
   keys: { nip44Encrypt: async (_: string, t: string) => btoa(t).split('').reverse().join(''), nip44Decrypt: async (_: string, t: string) => atob(t.split('').reverse().join('')) },
 }))

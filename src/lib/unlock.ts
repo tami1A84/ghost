@@ -2,13 +2,17 @@
 // そこで、押した処理の中で unlock() を同期に呼び、SDK のキャッシュ（60秒）に鍵を入れてから、署名や復号を続ける。
 // 押す前に鍵が要ったときは、次に画面に触れたとき（pointerup）にやり直す。
 
-import { currentPubkey, keys } from './keys'
+import { currentPubkey, isWarm, keys, markWarm } from './keys'
+
+export { isWarm }
 
 let unlocking: Promise<void> | null = null
 
 /** 押した処理の中で呼ぶ。Face ID の確認を1回出し、キャッシュに鍵を入れる。 */
 export function unlock(): Promise<void> {
   const me = currentPubkey()
+  // スリープしていたら、ここで前の鍵を捨てる
+  isWarm()
   if (!me) return Promise.reject(new Error('no key'))
   const running = keys.nip44Encrypt(me, 'unlock').then(() => markWarm())
   const settled = running.catch(() => {})
@@ -28,6 +32,7 @@ export async function selfEncrypt(text: string): Promise<string> {
   await settled()
   const me = currentPubkey()
   if (!me) throw new Error('no key')
+  isWarm()
   const out = await keys.nip44Encrypt(me, text)
   markWarm()
   return out
@@ -37,6 +42,7 @@ export async function selfDecrypt(payload: string): Promise<string> {
   await settled()
   const me = currentPubkey()
   if (!me) throw new Error('no key')
+  isWarm()
   const out = await keys.nip44Decrypt(me, payload)
   markWarm()
   return out
@@ -52,13 +58,4 @@ export function onNextTouch(fn: () => void) {
     },
     { once: true },
   )
-}
-
-// 鍵がキャッシュにある見込みの間（SDK のキャッシュは60秒。少し短く見る）
-let warmUntil = 0
-export function markWarm() {
-  warmUntil = Date.now() + 50_000
-}
-export function isWarm(): boolean {
-  return Date.now() < warmUntil
 }
