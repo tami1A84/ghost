@@ -59,6 +59,10 @@ it('広いウインドウでは横に寝て、針は字のない側に出る（A
   expect(most(ai.filter((p) => p[0] > turn).map((p) => p[1]))).toBe(line)
   const you = drawn('three', 'listening')
   expect(least(you.map((p) => p[1]))).toBeLessThan(line - 10)
+  // いちばん高い針は、AIは左の列、自分は右の列の上に出る
+  const at = (all: [number, number][], y: number) => all.find((p) => p[1] === y)![0]
+  expect(at(ai, most(ai.map((p) => p[1])))).toBeLessThan(1366 / 3)
+  expect(at(you, least(you.map((p) => p[1])))).toBeGreaterThan((1366 * 2) / 3)
 })
 
 it('線の位置は、字の位置（tokens.css）と合っている', () => {
