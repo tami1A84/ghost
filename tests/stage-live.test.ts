@@ -301,3 +301,58 @@ it('確認のあいだ、広いウインドウの字幕は結びの一言だけ�
   expect($('.sub-ai .full').textContent).toBe('投稿しました。')
   expect($('.sub-ai .brief').textContent).toBe('')
 })
+
+// ── 隅の小窓（src/lib/corner.ts） ──
+const signal = async (shiftKey = false) => {
+  const e = new KeyboardEvent('keydown', { code: 'Pause', key: 'Pause', shiftKey, bubbles: true, cancelable: true })
+  Object.defineProperty(e, 'isTrusted', { value: true })
+  document.dispatchEvent(e)
+  await wait()
+}
+const corner = async (run: () => Promise<void>) => {
+  history.replaceState({}, '', '/corner')
+  document.body.innerHTML = '<div id="app"></div>'
+  const added = vi.spyOn(document, 'addEventListener')
+  stage(ME, () => {})
+  const listeners = added.mock.calls.map(([type, fn]) => [type, fn] as const)
+  added.mockRestore()
+  try {
+    await run()
+  } finally {
+    // 前の舞台が、次のテストの合図に応えないように
+    for (const [type, fn] of listeners) document.removeEventListener(type, fn as EventListener)
+    history.replaceState({}, '', '/')
+  }
+}
+it('隅の小窓：呼ぶと会話が始まり、様子を題で知らせ、終えると止まる', () =>
+  corner(async () => {
+    expect(document.title).toBe('ゴースト・待機')
+    await signal()
+    expect([live.alive, document.title]).toEqual([true, 'ゴースト・聞いています'])
+    // 話しているときにもう一度呼ばれても、切らない
+    await signal()
+    expect(live.alive).toBe(true)
+    live.hooks.said('やあ')
+    expect(document.title).toBe('ゴースト・話しています')
+    await signal(true)
+    expect([live.alive, document.title]).toEqual([false, 'ゴースト・待機'])
+  }))
+it('隅の小窓：確認のあいだに終えると、送らずにやめる。次に呼んでも、前の確認は残らない', () =>
+  corner(async () => {
+    await signal()
+    fake.results = [post()]
+    live.hooks.asked('d1', 'やあと投稿')
+    await wait()
+    expect(document.title).toBe('ゴースト・確認')
+    await signal(true)
+    await wait(350)
+    expect([fake.answers, document.title]).toEqual([[], 'ゴースト・待機'])
+    expect(document.querySelector('.pick .choices')).toBeNull()
+    await signal()
+    expect([live.alive, document.title]).toEqual([true, 'ゴースト・聞いています'])
+  }))
+it('隅の小窓でないときは、合図のキーに応えず、題も変えない', async () => {
+  document.title = 'ゴースト'
+  await signal()
+  expect([live, document.title]).toEqual([undefined, 'ゴースト'])
+})

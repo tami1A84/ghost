@@ -6,6 +6,7 @@
 import { Acts, type Plan } from '../lib/acts'
 import { Agent, type Ask, type Result } from '../lib/agent'
 import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, startLive, transcribe, type Access } from '../lib/ai'
+import { cornerKey, isCorner, showCorner } from '../lib/corner'
 import { tip } from '../lib/desk'
 import { button, h, replaceChildren } from '../lib/dom'
 import { Live, MicError, type LiveEnd } from '../lib/live'
@@ -110,6 +111,10 @@ export function stage(me: string, onSignedOut: () => void) {
   let acting = false
   /** 実行しているあいだに任された、次のこと */
   let next: { id: string; talk: string } | null = null
+  /** 隅の小窓か（corner.ts）。様子を題で知らせ、ダチョウからの合図に応える */
+  const corner = isCorner()
+  /** パスキーやキーの入力を待っている */
+  let opening = false
   /** 直前の仕事。重ねて動かさない */
   let running: Promise<unknown> = Promise.resolve()
 
@@ -179,6 +184,11 @@ export function stage(me: string, onSignedOut: () => void) {
     ai.classList.toggle('dim', m !== 'speaking')
     press.setAttribute('aria-label', { idle: '話す', listening: '話し終える', thinking: 'やめる', speaking: '止めて話す' }[m])
     if (live && !live.held) press.setAttribute('aria-label', '会話を終える')
+    tell()
+  }
+  /** 隅の小窓のとき、いまの様子を知らせる。 */
+  function tell() {
+    if (corner) showCorner(opening || !bar.hidden ? 'open' : asks.length ? 'ask' : mood)
   }
   const idleText = () => (hasAccess(me) ? SAY.idle : SAY.key)
   function rest(message?: string) {
@@ -538,10 +548,14 @@ export function stage(me: string, onSignedOut: () => void) {
     const opened = needsKey ? unlock() : Promise.resolve()
     const my = ++turn
     replaceChildren(pick)
+    opening = needsKey
     setMood('thinking')
     try {
       await opened
+      opening = false
+      tell()
     } catch {
+      opening = false
       if (my !== turn) return
       asks.unshift(ask)
       rest()
@@ -558,22 +572,28 @@ export function stage(me: string, onSignedOut: () => void) {
   async function ready(): Promise<boolean> {
     if (agent) return true
     if (!hasAccess(me)) {
+      opening = true
+      tell()
       const got = await keySheet(me, null)
+      opening = false
       if (got) use(got)
       rest()
       return false
     }
+    opening = !isWarm()
     setMood('thinking')
     const my = ++turn
     try {
       if (!isWarm()) await unlock()
       const got = await openAccess(me)
-      if (my !== turn) return false
+      opening = false
+      if (my !== turn) return tell(), false
       if (!got) throw new Error('no access')
       use(got)
       return true
     } catch {
-      if (my === turn) rest(SAY.locked)
+      opening = false
+      my === turn ? rest(SAY.locked) : tell()
       return false
     }
   }
@@ -668,6 +688,7 @@ export function stage(me: string, onSignedOut: () => void) {
   closeText.addEventListener('click', () => {
     bar.hidden = true
     settings.hidden = toText.hidden = false
+    tell()
   })
   bar.addEventListener('submit', async (e) => {
     e.preventDefault()
@@ -740,12 +761,33 @@ export function stage(me: string, onSignedOut: () => void) {
     e.preventDefault()
   }
   document.addEventListener('keydown', onKey)
+  // 隅の小窓：ダチョウからの合図（corner.ts）。呼ぶのは画面を押すのと同じ。終えるときは、出ている確認もやめる（送らない）
+  const onCorner = (e: KeyboardEvent) => {
+    const sent = cornerKey(e)
+    if (!sent) return
+    e.preventDefault()
+    if (sent === 'call') {
+      if (mood !== 'idle' || live || opening) return
+      if (!bar.hidden) closeText.click()
+      return void talk()
+    }
+    stop()
+    if (asks.length) agent?.stop()
+    asks = []
+    readId = null
+    replaceChildren(pick)
+    if (!bar.hidden) closeText.click()
+    document.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+    rest()
+  }
+  if (corner) document.addEventListener('keydown', onCorner)
   function leave() {
     stop()
     dropAgent()
     wave.destroy()
     document.removeEventListener('visibilitychange', onHide)
     document.removeEventListener('keydown', onKey)
+    document.removeEventListener('keydown', onCorner)
   }
 
   rest()

@@ -2,6 +2,8 @@
 
 import './app.css'
 import './desktop.css'
+import './corner.css'
+import { isCorner, showCorner } from './lib/corner'
 import { deskMode, onDeskChange } from './lib/desk'
 import { followKeyboard } from './lib/keyboard'
 import { currentPubkey } from './lib/keys'
@@ -24,6 +26,8 @@ const arrange = () => {
 arrange()
 onDeskChange(arrange)
 
+// 隅の小窓（corner.ts）。サインインの画面は、画面での操作として知らせる。舞台に入ると、舞台が知らせる
+if (isCorner()) showCorner('open')
 const me = currentPubkey()
 if (me) begin(me)
 else signinScreen(begin)
