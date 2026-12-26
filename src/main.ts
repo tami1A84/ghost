@@ -1,6 +1,8 @@
 // 起動。サインインしていなければ初回の画面、していれば舞台。
 
 import './app.css'
+import './desktop.css'
+import { deskMode, onDeskChange } from './lib/desk'
 import { followKeyboard } from './lib/keyboard'
 import { currentPubkey } from './lib/keys'
 import { signinScreen } from './ui/signin'
@@ -10,6 +12,16 @@ const begin = (pubkey: string) => stage(pubkey, () => signinScreen(begin))
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
 followKeyboard()
+
+// 舞台は、パソコンでも列に分けない（foundation.desktop）。幅のあるウインドウでだけ、シートを中央に出し、字と部品を小さくする
+const arrange = () => {
+  const root = document.documentElement
+  const mode = deskMode()
+  if (mode === 'one') delete root.dataset.desk
+  else root.dataset.desk = mode
+}
+arrange()
+onDeskChange(arrange)
 
 const me = currentPubkey()
 if (me) begin(me)

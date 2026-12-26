@@ -1,0 +1,66 @@
+/* パソコンの画面（foundation.desktop）。ぜんぶをこの media の中に書き、マウスやトラックパッドで使う画面にだけ効かせる。
+   iPhone と iPad には当たらない。色・角丸・余白・時間は、app.css と同じく tokens.css の名前だけで書く。
+   舞台は1枚のまま。html の data-desk が付いているあいだ（幅のあるウインドウ）だけ、シートを中央に出す */
+
+@media (hover: hover) and (pointer: fine) {
+  /* ── 重ねたとき：文字は明るく、行と面は薄く応える ── */
+
+  .corner:hover,
+  .pick button:not(.main, :disabled):hover,
+  .talk-bar button:not(.strong):hover {
+    color: var(--label);
+  }
+
+  .pick .main:hover,
+  .talk-bar .strong:hover,
+  .text-button:not(:disabled):hover,
+  .sheet-links a:hover {
+    color: var(--tint-pressed);
+  }
+
+  .pick .danger:hover {
+    color: var(--destructive);
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
+  .round:hover {
+    background: var(--fill-quiet);
+  }
+
+  button.row:hover,
+  label.row:hover,
+  .secondary:not(:disabled):hover {
+    background: var(--surface-pressed);
+  }
+
+  .primary:not(:disabled, .destructive):hover {
+    background: var(--tint-pressed);
+  }
+
+  /* 確認の文と知らせは、マウスで選んで写せるように */
+  .pick p {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* ── シート：下からではなく、画面の中央に出す ── */
+
+  html[data-desk] dialog.sheet {
+    inset: 0;
+    width: min(var(--dialog), calc(100% - 2 * var(--gap-lg)));
+    height: fit-content;
+    max-height: calc(100dvh - 2 * var(--gap-lg));
+    margin: auto;
+    border-radius: var(--radius-surface);
+    scrollbar-width: thin;
+    scrollbar-color: var(--label-tertiary) transparent;
+  }
+
+  /* 出るときは、動かさずに、濃くなるだけ */
+  @starting-style {
+    html[data-desk] dialog.sheet[open] {
+      transform: none;
+    }
+  }
+}

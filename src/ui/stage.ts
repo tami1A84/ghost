@@ -6,6 +6,7 @@
 import { Acts, type Plan } from '../lib/acts'
 import { Agent, type Ask, type Result } from '../lib/agent'
 import { AiError, COMPANIES, forgetAccess, openAccess, hasAccess, startLive, transcribe, type Access } from '../lib/ai'
+import { tip } from '../lib/desk'
 import { button, h, replaceChildren } from '../lib/dom'
 import { Live, MicError, type LiveEnd } from '../lib/live'
 import { painter, put } from '../lib/picture'
@@ -14,6 +15,7 @@ import { hush as hushReader, speak, type Spoken } from '../lib/read'
 import { AGGREGATORS, pool, publish, query } from '../lib/relays'
 import { keys, openOwn, sign, signOut } from '../lib/keys'
 import { See } from '../lib/see'
+import { actionFor } from '../lib/shortcuts'
 import { APPS, searchWords, Twig, type AppId } from '../lib/twig'
 import { isWarm, unlock } from '../lib/unlock'
 import { listen, wakeAudio, type Listening } from '../lib/voice'
@@ -142,7 +144,7 @@ export function stage(me: string, onSignedOut: () => void) {
   const calendar = h('div', { class: 'cal' })
   const side = h('div', { class: 'pick' }, pick, calendar)
   const settings = button({ class: 'corner corner-left' }, '設定')
-  const toText = button({ class: 'corner corner-right' }, '文字')
+  const toText = button({ class: 'corner corner-right', title: tip('文字で話しかける', '/') }, '文字')
   const words = h('input', { type: 'text', placeholder: '話しかける', 'aria-label': '話しかける', autocomplete: 'off', enterkeyhint: 'send' })
   const closeText = button({}, '閉じる')
   const bar = h('form', { class: 'talk-bar', hidden: true }, closeText, words, h('button', { type: 'submit', class: 'strong' }, '聞く'))
@@ -705,11 +707,27 @@ export function stage(me: string, onSignedOut: () => void) {
     rest()
   }
   document.addEventListener('visibilitychange', onHide)
+  // パソコンのキー（foundation.desktop）：Esc で聞くのも話すのもやめる。/ で文字の入力
+  const onKey = (e: KeyboardEvent) => {
+    const action = actionFor(e, { typing: e.target === words, covered: !!document.querySelector('dialog[open]') })
+    if (action === 'search') {
+      if (bar.hidden) toText.click()
+      words.focus()
+    } else if (action === 'leave') closeText.click()
+    else if (action === 'back' && (mood !== 'idle' || live)) {
+      const said = working ? SAY.stopped : undefined
+      stop()
+      rest(said)
+    } else return
+    e.preventDefault()
+  }
+  document.addEventListener('keydown', onKey)
   function leave() {
     stop()
     dropAgent()
     wave.destroy()
     document.removeEventListener('visibilitychange', onHide)
+    document.removeEventListener('keydown', onKey)
   }
 
   rest()

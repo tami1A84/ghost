@@ -2,6 +2,7 @@
 // シートは <dialog> と showModal()。alert/confirm/prompt は使わない。
 
 import { button, h } from '../lib/dom'
+import { isDesktop } from '../lib/desk'
 import { icon } from '../lib/icons'
 
 export interface Sheet {
@@ -25,7 +26,7 @@ export function openSheet(opts: { title?: string; label?: string; head?: HTMLEle
       'div',
       { class: 'sheet-head' },
       h('span', { class: 'title' }, opts.title),
-      button({ class: 'round quiet', 'aria-label': '閉じる', onclick: close }, icon('close')),
+      button({ class: 'round quiet', 'aria-label': '閉じる', title: '閉じる', onclick: close }, icon('close')),
     )
   if (head) dialog.append(head)
   dialog.append(body)
@@ -89,6 +90,7 @@ const HOME_NOTICE_KEY = 'ghost:home-notice-dismissed'
 
 /** Safari のタブで開いているときだけ、ホーム画面への追加を一度だけ案内する（foundation.family）。 */
 export function homeScreenNotice(): HTMLElement | null {
+  if (isDesktop()) return null // Safari の共有メニューの案内なので、パソコンでは出さない
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true
   if (standalone || !window.matchMedia('(display-mode: browser)').matches) return null
   try {
