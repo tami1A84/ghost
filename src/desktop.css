@@ -96,13 +96,18 @@
   html[data-desk='three'] .sub-ai .brief {
     display: block;
   }
+  /* AIが左端に付くのと鏡になるように、右端に付ける。2行以上のときは、かたまりの中で左からそろえる */
   html[data-desk='three'] :is(.who-you, .sub-you) {
-    left: calc(100% - var(--across-edge) - var(--across-col));
+    right: var(--across-edge);
+    left: auto;
   }
   html[data-desk='three'] .who-you {
     top: calc(var(--line-across) + var(--gap-xl));
+    margin-right: calc(var(--track-who) * -1); /* 最後の字のあとの字間の分 */
   }
   html[data-desk='three'] .sub-you {
+    width: fit-content;
+    max-width: var(--across-col);
     top: calc(var(--line-across) + var(--gap-xl) + 1rem + var(--gap-sm));
     max-height: calc(100% - var(--line-across) - var(--gap-xl) - 1rem - var(--gap-sm) - var(--hit-min) - var(--gap-xl));
     padding-bottom: var(--gap-xl);

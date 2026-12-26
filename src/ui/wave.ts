@@ -116,7 +116,8 @@ export class Wave {
     const fine = this.across ? FINE : 1
     const n = N * fine
     this.time += 0.085
-    let to = this.mood === 'listening' ? YOU : AI
+    // 横に寝かせたときは、AIと自分を左右の鏡にする
+    let to = this.mood === 'listening' ? (this.across ? 1 - AI : YOU) : AI
     if (this.mood === 'thinking') {
       to = 0.5 + 0.32 * Math.sin(performance.now() / 520)
       this.target = calm ? 0.1 : 0.2
