@@ -19,6 +19,7 @@ import {
   useKeyInfo,
 } from '../lib/keys'
 import { isUserCancel, openSheet, type Sheet } from './common'
+import { hiddenDoor } from './other-signin'
 
 type Done = (pubkey: string) => void
 
@@ -79,20 +80,19 @@ export function signinScreen(onDone: Done) {
     start.disabled = true
   })
 
-  replaceChildren(
-    document.getElementById('app')!,
+  const screen = h(
+    'main',
+    { class: 'signin' },
     h(
-      'main',
-      { class: 'signin' },
-      h(
-        'div',
-        { class: 'signin-hero' },
-        h('img', { src: '/icons/welcome.webp', alt: '', width: 112, height: 112 }),
-        h('h1', {}, 'ゴースト'),
-      ),
-      h('div', { class: 'signin-actions' }, notice, start, existing),
+      'div',
+      { class: 'signin-hero' },
+      h('img', { src: '/icons/welcome.webp', alt: '', width: 112, height: 112 }),
+      h('h1', {}, 'ゴースト'),
     ),
+    h('div', { class: 'signin-actions' }, notice, start, existing),
   )
+  hiddenDoor(screen, onDone)
+  replaceChildren(document.getElementById('app')!, screen)
 }
 
 /**

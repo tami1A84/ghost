@@ -1,9 +1,10 @@
 // 鍵はパスキーが守る（flow.signin）。方式は @twig の家族と同じ Nosskey（共通部品のコピー、foundation.family）。
 // 秘密鍵をアプリのコードへ取り出さない。署名は NosskeyManager に任せる。
 
-import { NosskeyManager, type NostrKeyInfo } from 'nosskey-sdk'
+import type { NostrKeyInfo } from 'nosskey-sdk'
 import type { Event, EventTemplate } from 'nostr-tools'
 import { verifyEvent } from 'nostr-tools/pure'
+import { Keys, otherPubkey } from './signer'
 
 /** 家族のパスキーの rpId（オーナーの決定、2026-12-21）。*.atwig.xyz なら atwig.xyz。 */
 export const FAMILY_RP_ID = 'atwig.xyz'
@@ -29,16 +30,20 @@ export function passkeyHostAllowed(host = location.hostname): boolean {
   return PASSKEY_HOSTS.includes(host)
 }
 
-export const keys = new NosskeyManager({
-  cacheOptions: { enabled: true, timeoutMs: 60_000 },
-  storageOptions: { enabled: true },
-  prfOptions: {
-    rpId: rpIdFor(location.hostname),
-    userVerification: 'required',
-    residentKey: 'required',
-    requireResidentKey: true,
+/** 鍵を使う口。隠した入り口（signer.ts）から入っているときは、拡張機能か署名アプリに頼む。kinds は、このアプリが署名する種類。 */
+export const keys = new Keys(
+  {
+    cacheOptions: { enabled: true, timeoutMs: 60_000 },
+    storageOptions: { enabled: true },
+    prfOptions: {
+      rpId: rpIdFor(location.hostname),
+      userVerification: 'required',
+      residentKey: 'required',
+      requireResidentKey: true,
+    },
   },
-})
+  { name: 'ゴースト', kinds: [0, 1, 3, 5, 7, 13, 1018, 1063, 1068, 10000, 10002, 10003, 10007, 10030, 10050, 24242, 30000, 30006, 30030, 30078, 31922, 31923, 31925] },
+)
 
 // ── ロックまで鍵を開けておく（隅の小窓だけ。オーナーの決定、2026-12-26「ロックまで1回にして」） ──
 // 鍵は SDK のキャッシュ（メモリー）の中だけ。ディスクには残さない。
@@ -98,12 +103,14 @@ export function letGo() {
 /** 見張りのない「呼ぶ」。開けておいた鍵があれば捨てる。 */
 export const unguarded = () => void (holding && letGo())
 /** ロックまで開けておく鍵を、いま持っているか */
-export const isHeld = () => holding && isWarm()
+export const isHeld = () => holding && !otherPubkey() && isWarm()
 /** 持っているかが変わったら知らせる */
 export const watchHeld = (fn: () => void) => void (onHeld = fn)
 
 /** 鍵がキャッシュにある見込みか（SDK のキャッシュより少し短く見る） */
 export function isWarm(): boolean {
+  // 隠した入り口（signer.ts）から入っているときは、先に開けておく鍵がない。頼むたびに、拡張機能か署名アプリが確かめる
+  if (otherPubkey()) return true
   look()
   return Date.now() < warmUntil
 }
@@ -138,7 +145,7 @@ export async function passkeysUsable(): Promise<boolean> {
 }
 
 export function currentPubkey(): string | null {
-  return keys.getCurrentKeyInfo()?.pubkey ?? null
+  return otherPubkey() ?? keys.getCurrentKeyInfo()?.pubkey ?? null
 }
 
 /** 自分宛てに暗号化したものを開いているあいだの目印。Face ID は一度に1つしか出せないので、署名はその終わりを待つ。 */
@@ -160,7 +167,7 @@ export async function openOwn(payload: string): Promise<string> {
 
 /** 署名（Face IDで確認）。作者が自分の鍵と違えば受け取らない。 */
 export async function sign(template: EventTemplate): Promise<Event> {
-  if (opening) await opening
+  if (opening && !otherPubkey()) await opening
   look()
   const me = currentPubkey()
   if (!me) throw new Error('no key')

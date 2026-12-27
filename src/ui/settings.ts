@@ -131,7 +131,8 @@ export function openSettings(o: SettingsHooks): Sheet {
     h(
       'div',
       { class: 'group' },
-      button({ class: 'row', onclick: () => void saveBackup(o.me) }, h('span', {}, 'バックアップを保存')),
+      // 隠した入り口から入っているときは、この端末に鍵がない
+      backupCurrent() ? button({ class: 'row', onclick: () => void saveBackup(o.me) }, h('span', {}, 'バックアップを保存')) : null,
       button({ class: 'row', onclick: () => (s.close(), o.onSignOut()) }, h('span', {}, 'サインアウト')),
     ),
   )
