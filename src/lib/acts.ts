@@ -15,7 +15,7 @@ import { KIND_CHAT, KIND_REACTION, makeRumor, peerOf, wrapFor, type Rumor } from
 import { APP_SET_D, coordOf, isShortcode, listedSets, parseSet, serversOf, withEmoji, withListedSet, withoutEmoji } from './nip30'
 import { buildDeletion, buildEvent, buildRsvp, isValidEvent, newer, type CalEvent, type Draft } from './nip52'
 import { followsOf } from './people'
-import { CLAY, dataUrl, PHOTO_SERVER, serversFor, type Made, type Painter, type Put } from './picture'
+import { CLAY, dataUrl, PHOTO_SERVERS, serversFor, type Made, type Painter, type Put } from './picture'
 import { ANSWER, dayOf, inboxOf, peopleList, Refused, STATUS, uniq, type Twig } from './twig'
 
 /** 確認の画面に出すこと。画面にも声にも、同じ中身を出す。 */
@@ -182,7 +182,7 @@ export class Acts {
       }),
       run: async () => {
         let body = content
-        if (photo) body = [body, await this.place(made, [PHOTO_SERVER], '写真を送る')].filter(Boolean).join('\n')
+        if (photo) body = [body, await this.place(made, PHOTO_SERVERS, '写真を送る')].filter(Boolean).join('\n')
         await this.send({ kind: 1, content: body, tags: dedupe(tags), created_at: this.now() })
       },
     }

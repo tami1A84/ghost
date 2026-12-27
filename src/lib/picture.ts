@@ -1,12 +1,16 @@
 // 画像をつくって、置き場所（Blossom）へ送る（flow.act）。絵文字の描き方は image.ts、送り方は blossom.ts（絵文字のコピー）。
-// つなぐ先を絞るため（vercel.json の CSP）、送るのは家族のアプリが初期値にしている3つの置き場所だけ。
+// つなぐ先を絞るため（vercel.json の CSP）、送るのは KNOWN の置き場所だけ。
 
 import type { Event, EventTemplate } from 'nostr-tools'
 import { DEFAULT_SERVERS, upload } from './blossom'
 import { exportPng, letteringText, pictureFrom, START_VIEW } from './image'
 
-export const PHOTO_SERVER = 'https://blossoml3001.site' // ポスト・カレンダー・写真の初期値（オーナーの指定）
-export const SERVERS = [...DEFAULT_SERVERS, PHOTO_SERVER]
+/** 写真の初期値。先頭から試し、2つめは予備（ポスト・カレンダー・写真と同じ、オーナーの指定、2026-12-27） */
+export const PHOTO_SERVERS = ['https://blossom.band', 'https://blossom.primal.net']
+/** こちらから選ぶ置き場所 */
+export const SERVERS = [...new Set([...DEFAULT_SERVERS, ...PHOTO_SERVERS])]
+/** つないでよい置き場所（CSP と同じ）。前の初期値は、自分の一覧（kind:10063）に入れている人だけに使う */
+export const KNOWN = [...SERVERS, 'https://blossoml3001.site']
 
 /** 「文字」の色。値は tokens.css の --clay-*（絵文字と同じ）。 */
 export const CLAY: Record<string, string> = { 黄色: '--clay-yellow', 空色: '--clay-sky', 赤: '--clay-heart', 桃色: '--clay-cheek', 墨: '--clay-ink' }
@@ -61,7 +65,7 @@ export function dataUrl(m: Made): string {
 
 /** 置き場所：自分の一覧（kind:10063）にあって、つないでよいもの → 初期値。 */
 export function serversFor(mine: string[], first: string[]): string[] {
-  return [...new Set([...mine.filter((s) => SERVERS.includes(s)), ...first, ...SERVERS])]
+  return [...new Set([...mine.filter((s) => KNOWN.includes(s)), ...first, ...SERVERS])]
 }
 
 export type Put = (m: Made, servers: string[], sign: (t: EventTemplate) => Promise<Event>, note: string) => Promise<string>
