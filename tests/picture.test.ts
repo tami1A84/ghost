@@ -1,3 +1,4 @@
+// @ts-expect-error Node の型は入れていない（テストでファイルを1つ読むだけ）
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { KNOWN, PHOTO_SERVERS, serversFor } from '../src/lib/picture'
