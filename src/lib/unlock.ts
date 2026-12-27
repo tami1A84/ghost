@@ -3,6 +3,7 @@
 // 押す前に鍵が要ったときは、次に画面に触れたとき（pointerup）にやり直す。
 
 import { currentPubkey, isWarm, keys, markWarm } from './keys'
+import { otherPubkey } from './signer'
 
 export { isWarm }
 
@@ -14,6 +15,7 @@ export function unlock(): Promise<void> {
   // スリープしていたら、ここで前の鍵を捨てる
   isWarm()
   if (!me) return Promise.reject(new Error('no key'))
+  if (otherPubkey()) return Promise.resolve()
   const running = keys.nip44Encrypt(me, 'unlock').then(() => markWarm())
   const settled = running.catch(() => {})
   unlocking = settled
