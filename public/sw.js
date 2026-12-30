@@ -29,8 +29,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone()
-          void caches.open(CACHE).then((c) => c.put('/', copy))
+          // 骨組みとして残すのは、正しく届いたものだけ（エラーの画面を、オフラインのときに出さない）
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone()
+            void caches.open(CACHE).then((c) => c.put('/', copy))
+          }
           return res
         })
         .catch(() => caches.match('/')),
