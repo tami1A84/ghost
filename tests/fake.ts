@@ -23,6 +23,7 @@ export class Person {
 export const NOW = Math.floor(Date.now() / 1000)
 
 export function world(me: Person, events: Event[]) {
+  const tried: string[] = []
   const sent: { relays: string[]; event: Event }[] = []
   let ok = true
   let up = true
@@ -35,14 +36,14 @@ export function world(me: Person, events: Event[]) {
       if (ok) events.push(event)
       return ok ? relays : []
     },
-    reachable: async (r) => !r.includes('down'),
+    reachable: async (r) => (tried.push(r), !r.includes('down')),
     sign: async (t) => finalizeEvent(t, me.sk),
     signer: me.signer,
     openOwn: (t) => me.signer.nip44Decrypt(me.pk, t),
     warm: () => warm,
     now: () => NOW,
   }
-  return { io, sent, add: (e: Event) => events.push(e), fail: () => (ok = false), offline: () => (up = false), cool: () => (warm = false) }
+  return { io, sent, tried, add: (e: Event) => events.push(e), fail: () => (ok = false), offline: () => (up = false), cool: () => (warm = false) }
 }
 
 /** 絵を描くところと、画像の置き場所のにせもの。 */

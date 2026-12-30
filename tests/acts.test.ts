@@ -245,6 +245,20 @@ describe('リレー', () => {
     await refuse('change_relay', { relay: 'write.example', use: '読み書き', on: false })
     await refuse('change_relay', { relay: 'down.example', use: '読む' })
   })
+
+  it('足すリレーへは、決めるまでつながない。「?」の付いたアドレスは足さない', async () => {
+    const p = await acts.plan('change_relay', { relay: 'new.example/room', use: '検索' })
+    expect(p.body).toContain('new.example/room')
+    expect(w.tried).toEqual([])
+    await p.run()
+    expect(w.tried).toEqual(['wss://new.example/room'])
+    const down = await acts.plan('change_relay', { relay: 'down.example', use: '読む' })
+    const before = w.sent.length
+    await expect(down.run()).rejects.toThrow(Refused)
+    expect(w.sent).toHaveLength(before)
+    await expect(acts.plan('change_relay', { relay: 'new.example/?a=b', use: '読む' })).rejects.toThrow(Refused)
+    expect(w.tried).toHaveLength(2)
+  })
 })
 
 describe('アルバム', () => {
