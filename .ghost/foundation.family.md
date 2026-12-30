@@ -57,6 +57,7 @@ materials:
 - 表示を速くする部品（もとは @twig の `shared/cache/`）：写真の保存は連絡先・ポスト `app/pictures.js`、招待状・写真・リレー `src/lib/pictures.ts`、メッセージ `src/lib/avatar-cache.ts`。前回の内容の保存はカレンダー・招待状・写真 `src/lib/snapshot.ts`。
 - ブロックの一覧：もとは @twig の `shared/blocks/`。連絡先・ポスト `app/blocks.js`（`blocks.ts` から書き出したもの）、ほかは `src/lib/blocks.ts`。リレーにはない（人が出ないため）。
 - Service Worker：連絡先・ポスト `sw.js`、メッセージ・リレー `public/sw.js`。
+- ほかのタブでのサインアウト：連絡先・ポスト `app/other-tab.js`、ほかの7つは `src/lib/other-tab.ts`。9つとも同じ中身。サインインの記録が変わったら、開いているタブを読み直す。
 - キーボードとシート：メッセージ・リレー・カレンダー `src/lib/keyboard.ts`、連絡先・ポスト `app/keyboard.js`（オーナーの指摘、2026-12-22。キーボードが出ると入力欄が見切れていた）。
 - 中身が同じ小さな道具：連絡先とポストの `base64.js`・`local-sign.js`・`nip04.js`・`nip44.js`・`lnurl.js`・`nwc.js`・`secret.js`・`vendor/nostr.js` は1文字も違わない。
   `backup.js`・`publish.js`・`nwc-store.js`（保存の名前の前置きだけ違う）・`dom.js`・`history.js` もほぼ同じ。
