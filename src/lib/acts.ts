@@ -677,8 +677,9 @@ export class Acts {
       if (kind === 10050 && next.length > 3) throw new Refused('メッセージの受信用は3つまでです。')
       return { kind, content: e?.content ?? '', tags: buildListTags(kind, next, e), created_at: this.at(e) }
     }
-    const [now, alive] = await Promise.all([this.tw.latest(kind), on ? this.tw.io.reachable(url) : true])
-    if (!alive) throw new Refused('このリレーにつながりません。アドレスを確かめてください。')
+    // 足すときは、ホストと道だけ。「?」から後ろは、本人が「リレー」のアプリで足す
+    if (on && new URL(url).search) throw new Refused('「?」の付いたアドレスは足せません。「リレー」のアプリで足してもらってください。')
+    const now = await this.tw.latest(kind)
     const count = (t: EventTemplate | Event | null) => parseList(kind, t).length
     const next = change(now)
     return {
@@ -689,6 +690,8 @@ export class Acts {
       done: on ? '入れました。' : '外しました。',
       danger: true,
       run: async () => {
+        // 新しいリレーへは、本人が決めるまでつながない（flow.act）。つながらなければ、足さずに終える
+        if (on && !(await this.tw.io.reachable(url))) throw new Refused('このリレーにつながりません。足していません。アドレスを確かめてください。')
         const t = change(await this.tw.latest(kind))
         await this.send(t, [...AGGREGATORS, ...(kind === 10002 ? relayList(t as Event).write : [])])
       },
